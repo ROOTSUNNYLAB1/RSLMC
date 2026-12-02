@@ -158,8 +158,6 @@ export function NodesPage() {
   const [testingId, setTestingId] = useState<number | null>(null);
   const [keyNode, setKeyNode] = useState<any | null>(null);
   const [keyValue, setKeyValue] = useState("");
-  const [selfKey, setSelfKey] = useState("");
-  const [selfUrl, setSelfUrl] = useState("");
   const [deleteNode, setDeleteNode] = useState<any | null>(null);
   const [tunnelNode, setTunnelNode] = useState<any | null>(null);
   const [addressNode, setAddressNode] = useState<any | null>(null);
@@ -247,8 +245,13 @@ export function NodesPage() {
                       tunnel {node.tunnel.status}{node.tunnel.mode === "quick" ? " · temporary" : ""}
                     </Pill>
                   ) : null}
-                  {can("node.view") ? (
-                    <Button size="sm" icon={<Cloud size={12} />} onClick={() => setTunnelNode(node)}>
+                  {/*
+                    The tunnel belongs to a *node*: it publishes that machine's agent port. This panel's own
+                    card must not offer to publish itself — that is the one thing the agent edge exists to
+                    avoid, so the button is not shown for the local node.
+                  */}
+                  {!node.isLocal && can("node.view") ? (
+                    <Button size="sm" icon={<Cloud size={12} />} onClick={() => setTunnelNode(node)} title="Publish this node's agent port through a Cloudflare tunnel">
                       Tunnel
                     </Button>
                   ) : null}
@@ -271,7 +274,18 @@ export function NodesPage() {
             >
               <div className="grid grid-3" style={{ gap: 14 }}>
                 <div className="info-list" style={{ margin: -14 }}>
-                  <div className="info-row"><span className="k">Address</span><span className="v mono text-xs">{node.scheme}://{node.fqdn}:{node.port}</span></div>
+                  <div className="info-row">
+                    <span className="k">{node.isLocal ? "Address" : "Agent address"}</span>
+                    <span className="v mono text-xs">{node.scheme}://{node.fqdn}:{node.port}</span>
+                  </div>
+                  {!node.isLocal ? (
+                    <div className="info-row">
+                      <span className="k">Publish</span>
+                      <span className="v text-xs">
+                        forward this domain to port <span className="mono">{node.port}</span> — the agent edge, not the panel
+                      </span>
+                    </div>
+                  ) : null}
                   {node.tunnel?.hostname ? (
                     <div className="info-row">
                       <span className="k">Tunnel</span>
@@ -342,10 +356,20 @@ export function NodesPage() {
           ) : null}
 
           {/* -------------------------- This panel as a node -------------------------- */}
+          {/*
+            This card used to ask for an "agent key" to be pasted by hand. That flow is gone: a node is
+            now enrolled by one command, and the key is written by the installer on that machine. What is
+            left here is the only thing an operator still needs — is this machine a node, and if not,
+            the command that makes it one.
+          */}
           <Card
             title="This panel as a node"
             icon={<KeyRound size={12} />}
-            actions={<Pill tone={self?.enabled ? "green" : "neutral"} dot>{self?.enabled ? "enrolled" : "stand-alone"}</Pill>}
+            actions={
+              <Pill tone={self?.enabled ? "green" : self?.agentMode ? "amber" : "neutral"} dot>
+                {self?.enabled ? "agent, enrolled" : self?.agentMode ? "agent, not enrolled" : "controller only"}
+              </Pill>
+            }
           >
             {!self ? <Loading label="Reading node state…" /> : self.enabled ? (
               <div className="stack">
@@ -353,9 +377,14 @@ export function NodesPage() {
                   { key: "Role", value: "Node of a controller panel" },
                   { key: "Controller", value: self.controllerLabel ?? "a controller panel" },
                   { key: "Key fingerprint", value: <span className="mono text-xs">{self.fingerprint}</span> },
+                  { key: "Agent edge", value: self.edge?.running ? `listening on port ${self.edge.port}` : "not listening" },
                   { key: "Requests accepted", value: String(self.requestsAccepted) },
                   { key: "This panel", value: `RSLMC ${self.panelVersion} · ${self.mode} · port ${self.port}` },
                 ]} />
+                <p className="text-sm faint" style={{ margin: 0, lineHeight: 1.6 }}>
+                  The key was written by the installer at <span className="mono">/etc/rslmc-agent/panel.env</span> (mode 600).
+                  There is nothing to paste, and the key is never shown — only this fingerprint.
+                </p>
                 {can("node.manage") ? (
                   <Button
                     variant="danger"
@@ -375,51 +404,30 @@ export function NodesPage() {
             ) : (
               <div className="stack">
                 <p className="text-sm faint" style={{ margin: 0, lineHeight: 1.6 }}>
-                  To let another RSLMC panel manage servers on this machine, register this address on that panel and paste
-                  the agent key it shows you here. Nothing changes until a key is saved: until then this panel ignores every
-                  controller request.
+                  This machine is not a node. You do not set that up here — you set it up from the <strong>controller</strong>:
+                  open that panel's Nodes page, press <strong>New node</strong>, enter a name and this machine's domain, and run
+                  the command it gives you on this machine. That command installs the agent, writes its key and opens port 5501.
                 </p>
-                <div className="form-grid">
-                  <Field label="Agent key" required hint="Shown once, on the controller's Nodes page.">
-                    <Input value={selfKey} onChange={(event) => setSelfKey(event.target.value)} placeholder="paste the key from the controller" />
-                  </Field>
-                  <Field label="Controller URL" hint="Optional — used to verify the link immediately.">
-                    <Input value={selfUrl} onChange={(event) => setSelfUrl(event.target.value)} placeholder="https://panel.example.com" />
-                  </Field>
-                </div>
-                <div className="row">
-                  <Button
-                    variant="primary"
-                    loading={busy}
-                    disabled={!can("node.manage") || selfKey.trim().length < 24}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        const result = await api.post<{ verified: boolean | null; verifyError: string | null }>("/api/nodes/self/key", {
-                          key: selfKey.trim(), controllerUrl: selfUrl.trim() || undefined,
-                        });
-                        if (result.verified) toast.success("Connected", "The controller confirmed the key.");
-                        else if (result.verified === false) toast.error("Key saved, but not confirmed", result.verifyError ?? "The controller did not accept the key.");
-                        else toast.success("Key saved", "This panel now accepts requests from that controller.");
-                        setSelfKey("");
-                        await load();
-                      } catch (error) { toast.fromError(error, "Could not save the key"); }
-                      finally { setBusy(false); }
-                    }}
-                  >
-                    Save key
-                  </Button>
-                </div>
+                <InfoList rows={[
+                  { key: "Panel on this machine", value: `port ${self.port} (private)` },
+                  { key: "Agent edge", value: self.edge?.running ? `port ${self.edge.port}` : "not running — this is not a node" },
+                  { key: "Published port", value: "5501, once enrolled" },
+                ]} />
+                {self.agentMode ? (
+                  <Banner tone="warning" title="Installed as an agent, but the key was not adopted">
+                    The installer ran with agent flags but this panel found no usable key in its environment.
+                    Check <span className="mono">RSLMC_AGENT_SECRET</span> in its env file and restart the service.
+                  </Banner>
+                ) : null}
               </div>
             )}
           </Card>
 
           {localNode ? (
             <Banner tone="info" title="How a second machine is added">
-              1. On the other machine, install RSLMC and open its Nodes page. 2. Here, press <strong>New node</strong> and enter
-              that machine's address — the panel shows an agent key once. 3. Paste that key into the other panel's
-              <strong> This panel as a node</strong> card. 4. Press <strong>Test connection</strong>: the node reports its real
-              CPU, memory and disk from then on.
+              Press <strong>New node</strong>, enter a name and that machine's domain, and run the command the panel shows you on
+              that machine. It installs the agent, enrols it and opens port 5501 — point your tunnel at that port. Nothing is
+              typed by hand and no key is copied between panels.
             </Banner>
           ) : null}
         </div>

@@ -5,6 +5,7 @@ import { query, queryOne, run } from "../database";
 import { APP_VERSION } from "../shared/config";
 import { probeNode, getNode, nodeRequestOrThrow, nodeIsOnline, type NodeRow } from "../nodes/client";
 import { nodeSelfState, setAgentKey, clearAgentKey, handshakePayload, nodeServerInventory, NODE_API_VERSION, recordAgentEvent } from "../nodes/agent";
+import { agentEdgeStatus } from "../nodes/agent-edge";
 import { recordAudit } from "../services/audit";
 
 /** The synthetic account api/index.ts attaches to a request carrying a valid node agent key. */
@@ -150,7 +151,8 @@ export function registerNodeRoutes(router: Router): void {
   /** What this panel knows about its own node role (shown on the Nodes page). */
   router.get("/api/nodes/self", async (ctx) => {
     requirePermission(ctx.user, "node.view");
-    return json({ self: nodeSelfState(), apiVersion: NODE_API_VERSION });
+    // The edge state comes from the listener itself, so "listening on 5501" is measured, never assumed.
+    return json({ self: { ...nodeSelfState(), edge: agentEdgeStatus() }, apiVersion: NODE_API_VERSION });
   });
 
   /**

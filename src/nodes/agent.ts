@@ -46,6 +46,10 @@ function hashKey(key: string): string {
 
 export interface NodeSelfState {
   enabled: boolean;
+  /** True when the installer ran in agent mode (RSLMC_AGENT_MODE=1), enrolled or not. */
+  agentMode: boolean;
+  /** The 5501 listener, as the panel sees it. Filled in by the route, not by this module. */
+  edge?: { running: boolean; port: number | null; host: string | null };
   fingerprint: string | null;
   controllerLabel: string | null;
   requestsAccepted: number;
@@ -60,6 +64,7 @@ export function nodeSelfState(): NodeSelfState {
   const fingerprintValue = getSetting(FINGERPRINT_SETTING, null);
   return {
     enabled: Boolean(getSetting(KEY_SETTING, null)),
+    agentMode: (process.env.RSLMC_AGENT_MODE ?? "") === "1",
     fingerprint: fingerprintValue,
     controllerLabel: getSetting(LABEL_SETTING, null),
     requestsAccepted: Number(getSetting(ACCEPTED_SETTING, "0") ?? 0),
