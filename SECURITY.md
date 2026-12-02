@@ -369,6 +369,73 @@ launch plan for both runtimes — including that an app server never gets a `jav
 
 ---
 
+
+## 1k. Cloudflare Tunnel for nodes — the stored credential (2026.11.04.20)
+
+A tunnel is a credential held long-term: `cloudflared` needs the exact token on every start. That is a
+different problem from a password (hashed) or an agent key (compared by hash), and it is worth writing
+down precisely because "we need to read it back" is how secrets end up in plain text.
+
+* **Sealed at rest, authenticated.** Tokens are encrypted with AES-256-GCM, key derived with scrypt from
+  the panel secret (`RSLMC_SECRET`, else `<data>/secrets/panel.key`, written 0600). GCM means a tampered
+  row fails to open instead of decrypting to a wrong token that Cloudflare then rejects confusingly. The
+  key is not in the database, so a copied `rslmc.db` is not enough to decrypt anything.
+* **Never returned, never logged.** No endpoint sends a token back — only `hasToken` and an 8-character
+  fingerprint of the ciphertext, so two tokens can be told apart. `cloudflared`'s output is kept in a
+  bounded buffer (300 lines) with 40+ character runs redacted, because the command line itself contains
+  the token and an operator debugging for hours should not be leaking it into screenshots.
+* **Validated before it reaches Cloudflare.** A typed hostname is normalised (scheme, trailing slash,
+  port, whitespace) and refused when it cannot work: an IP literal, `localhost`, a bare label, or a
+  `trycloudflare.com` name in token mode (DNS is not ours to point at those — the *only* accepted
+  quick-tunnel hostname is one Cloudflare itself announced in the log).
+* **No shell, no arbitrary command.** Exactly one argv is built — `tunnel --no-autoupdate run --token …`
+  or `tunnel --no-autoupdate --url http://127.0.0.1:<port>` — and the binary is spawned without a shell.
+  The binary path comes from `RSLMC_CLOUDFLARED_PATH`, the panel's own `<data>/bin`, or `PATH`, and the
+  version is probed before use.
+* **The download is verified for what it is.** Cloudflare publishes no checksum for the
+  `releases/latest/download` shortcut, so the panel does not claim a signature check: it requires a
+  plausible size (> 5 MB), runs `cloudflared --version` on the downloaded file, deletes it if that fails,
+  and renames into place only then. The dialog states the limit of the verification.
+* **`/api/agent/ping` is the one unauthenticated route added here**, and it returns
+  `{ ok, product: "RSLMC" }` and nothing else — no version, no hostname, no counts. It exists so a fresh
+  tunnel can be verified before any key is in place.
+* **A node edit cannot create a self-loop.** `PATCH /api/nodes/:id` now accepts the address fields (it
+  previously did not, which made a moved node unfixable from the UI) and runs the same self-loop guard
+  on the resulting address, so an edit cannot turn this panel into a node of itself.
+* **Cached, and labelled as cached.** The controller remembers the last hostname a node reported so the
+  address can still be repaired while that node is unreachable — and every message built from that cache
+  says it is the last reported value, including that a temporary hostname will have changed.
+
+**Tests.** `tests/tunnels.test.ts` (13) covers sealing/opening, tamper rejection, key mismatch,
+fingerprinting, hostname normalisation and refusal, quick-hostname parsing, log redaction, argv
+construction (including the no-token refusal), the platform→asset mapping, and the default-port rule for
+node addresses.
+
+
+## 1l. Choosing a runtime the CPU can execute (2026.11.04.22)
+
+Not a vulnerability, but a trust problem in the same family: the installer unpacks a binary from the
+network and runs it **as root**, so "it downloaded and installed" must never be treated as "it works".
+
+* **Capability first, download second.** `install.sh` reads the CPU's `avx2` flag (`/proc/cpuinfo` on
+  Linux, `sysctl` on macOS) and picks Bun's `-baseline` build when it is missing, instead of installing
+  a build that will trap with SIGILL. `--runtime-plan` prints that decision and changes nothing.
+* **Verify by executing.** The downloaded Bun must answer `--version` before it is copied into place;
+  if the default build installs but crashes, the baseline build is fetched and verified, and if neither
+  runs the installer stops and names the CPU rather than leaving a broken install behind.
+* **The runtime is re-checked as the service user** before `bun install` runs, because a root-only path
+  or a PATH shadowing a different `bun` is its own failure. A trap is reported as a trap, with the fix,
+  instead of as "Installing dependencies failed".
+* **Checksums are still enforced** for both builds (Bun publishes `SHASUMS256.txt`), and the opt-out for
+  an air-gapped mirror is unchanged and still prints a warning.
+* **The panel reports it too.** `GET /api/system` includes a `cpu` block (AVX2 present, recommended Bun
+  build, and a one-line explanation), so support starts from facts rather than a request for `lscpu`.
+
+**Tests.** `tests/cpu-runtime.test.ts` (4) asserts the report agrees with `/proc/cpuinfo`, that the
+recommendation follows from the flag rather than from hope, and that every report carries an actionable
+note; `scripts/installer-smoke.sh` gains three cases covering both CPU states and a crashing `bun` on
+PATH.
+
 ## 2. What the harness proves is already right
 
 | Area | Checks | Detail |
@@ -442,3 +509,36 @@ bash scripts/installer-smoke.sh       # runs install.sh --dry-run for every path
 The harness creates its own data directory in `$TMPDIR`, boots the panel on port 3941, seeds two
 plain users and two servers, runs every check, and deletes nothing outside its temp folder. Exit code
 is non-zero when a check fails, so it can gate a release.
+
+## 1m. Node enrolment and the agent edge (2026.11.04.25)
+
+**The threat model.** The operator pastes a command into a shell on a machine they may not control the
+network of, and that command contains a secret. Everything below follows from that one sentence.
+
+* **The enrolment token is a permit, not a key.** `rslmc_enr_…` (256-bit random) is stored only as
+  HMAC-SHA256 keyed with the panel secret, so a copied `rslmc.db` contains nothing replayable. It names
+  one node row, expires in 30 minutes, and is consumed by a conditional `UPDATE … WHERE claimed_at IS
+  NULL` — two racing installers cannot both win, and a replay is refused with the reason spelled out.
+* **It can only be spent from the machine being enrolled.** `POST /api/nodes/enroll/confirm` is public
+  (a fresh install has no session) but refuses any caller that is not loopback. A token that leaks to a
+  chat room is therefore worth nothing remotely: to use it you must already be running code as root on
+  the target machine. Minting a new command deletes the previous live token for that node.
+* **What the machine learns is only what it needs.** The confirmation answer carries the node's *name*
+  and id — never its key, never the controller's secret. The agent key travels the other way, in the
+  command, because the controller must already hold it to be able to talk to the node afterwards.
+* **The key on the node is 0600, root-owned, and never printed.** `install.sh --agent` writes
+  `RSLMC_AGENT_SECRET` into `/etc/rslmc-agent/panel.env` (mode 600) and the panel adopts it at boot.
+  The panel stores only its HMAC (`node.agent_key_hash`); `nodeSelfState()` returns a 12-character
+  fingerprint. Rotating it is a reinstall with a fresh command.
+* **Port 5501 is not the panel.** It is a separate listener that *only* exists on an enrolled machine
+  and answers exactly: `GET /health` (service name + ok, nothing else) and `/api/agent/*` with a valid
+  `Authorization: Bearer rslmc_agent_…`. Every other path — including `/`, `/api/auth/login`, and any
+  `/api/agent/*` without the key — is a **404**, so a scanner learns nothing about the host. It
+  re-issues authenticated requests on loopback, so there is still exactly one place that decides what a
+  controller may do: the panel's own `isAgentKey()` check.
+* **Why not publish the panel on 443 instead?** Because that publishes a login page, a file manager, a
+  console and every admin route to the internet. One mistake in the tunnel configuration then exposes
+  all of it. Publishing 5501 exposes one API family that requires this node's key.
+* **TLS is deliberately not the agent's job.** Cloudflare (or Caddy/nginx) terminates TLS and forwards
+  to `http://127.0.0.1:5501`; running a second certificate authority on every node would be worse, not
+  better. The panel records `http://<domain>:5501` so an operator can see exactly what is dialled.

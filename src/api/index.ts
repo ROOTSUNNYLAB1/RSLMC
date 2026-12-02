@@ -9,6 +9,8 @@ import { registerFileRoutes } from "./file-routes";
 import { registerAdminRoutes } from "./admin-routes";
 import { registerPanelRoutes } from "./panel-routes";
 import { registerNodeRoutes } from "./node-routes";
+import { registerTunnelRoutes } from "./tunnel-routes";
+import { registerEnrollmentRoutes } from "./enrollment-routes";
 import { isAgentKey, nodeControllerUser, bumpAccepted, recordAgentEvent } from "../nodes/agent";
 import { proxyServerRequest } from "../nodes/proxy";
 
@@ -19,6 +21,8 @@ registerFileRoutes(api);
 registerAdminRoutes(api);
 registerPanelRoutes(api);
 registerNodeRoutes(api);
+registerTunnelRoutes(api);
+registerEnrollmentRoutes(api);
 
 /** Routes that are reachable without a session. */
 const PUBLIC_ROUTES = new Set([
@@ -31,6 +35,14 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/auth/me",
   "GET /api/setup/status",
   "GET /api/setup/enforcement",
+  // A fresh Cloudflare tunnel is verified by asking the public hostname this, before any key exists.
+  "GET /api/agent/ping",
+  /*
+   * Node enrolment confirmation. The node machine has the token but not the controller's table, so it
+   * asks the panel it just installed. Public because a fresh install has no session yet; safe because
+   * the handler refuses anything that is not loopback and reveals only "valid / spent / unknown".
+   */
+  "POST /api/nodes/enroll/confirm",
 ]);
 
 const PUBLIC_ROUTE_PATTERNS = new Set([

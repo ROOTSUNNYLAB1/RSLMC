@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Activity, Cpu, Download, Gauge, Globe2, HardDrive, KeyRound, Plus, RefreshCw, ScrollText, Server, ShieldCheck, Trash2, Users2, MemoryStick, Terminal, Info, UserPlus, UserCheck, Save, CircleAlert } from "lucide-react";
+import { Activity, Cloud, Cpu, Download, Gauge, Globe2, HardDrive, KeyRound, Plus, RefreshCw, ScrollText, Server, ShieldCheck, Trash2, Users2, MemoryStick, Terminal, Info, UserPlus, UserCheck, Save, CircleAlert } from "lucide-react";
 import { Avatar, Banner, Button, Card, ConfirmDialog, EmptyState, Field, Input, Loading, Modal, PageHeader, Pill, ProgressBar, Select, StatCard, Toggle, InfoList, CopyValue } from "../components/ui";
 import { api } from "../lib/api";
 import { roleHasAdminAccess } from "../../src/shared/permissions";
 import { useSession, useToast } from "../lib/app";
+import { TunnelDialog } from "../components/tunnel-dialog";
 import { Link, useRouter } from "../lib/router";
 import { formatBytes, formatDateTime, formatDuration, relativeTime } from "../lib/format";
 /* ------------------------------- Sub-navigation -------------------------- */
@@ -119,6 +120,16 @@ export function AdminDashboardPage() {
   );
 }
 
+/** "in 27 minutes" for a future timestamp — an expiry reads wrong as "27m ago". */
+function minutesUntil(iso: string): string {
+  const minutes = Math.round((new Date(iso).getTime() - Date.now()) / 60_000);
+  if (Number.isNaN(minutes)) return "unknown";
+  if (minutes <= 0) return "expired — press New command";
+  if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  const hours = Math.round(minutes / 60);
+  return `in ${hours} hour${hours === 1 ? "" : "s"}`;
+}
+
 /* --------------------------------- Nodes -------------------------------- */
 export function NodesPage() {
   const toast = useToast();
@@ -126,8 +137,23 @@ export function NodesPage() {
   const [nodes, setNodes] = useState<any[] | null>(null);
   const [self, setSelf] = useState<any | null>(null);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", description: "", fqdn: "", scheme: "https", port: 8443, location: "" });
-  const [enrolled, setEnrolled] = useState<{ agentKey: string; reachable: boolean; probeError: string | null; node: any } | null>(null);
+  const [form, setForm] = useState({ name: "", domain: "", location: "", description: "" });
+  /*
+   * The Add-node dialog now ends with a command, not a key. `enrolled` holds that command (and the
+   * enrolment token's fingerprint/expiry); the agent key is generated on the node itself when the
+   * command runs, so nothing long-lived is ever shown here.
+   */
+  const [enrolled, setEnrolled] = useState<{
+    command: string;
+    node: any;
+    fingerprint: string;
+    expiresAt: string;
+    agent: { scheme: string; port: number; host: string };
+    addressNote: string | null;
+    panelUrl: string;
+  } | null>(null);
+  const [agentState, setAgentState] = useState<{ pending: boolean; hasKey: boolean; enrolledAt: string | null; agentVersion: string | null } | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testingId, setTestingId] = useState<number | null>(null);
   const [keyNode, setKeyNode] = useState<any | null>(null);
@@ -135,6 +161,9 @@ export function NodesPage() {
   const [selfKey, setSelfKey] = useState("");
   const [selfUrl, setSelfUrl] = useState("");
   const [deleteNode, setDeleteNode] = useState<any | null>(null);
+  const [tunnelNode, setTunnelNode] = useState<any | null>(null);
+  const [addressNode, setAddressNode] = useState<any | null>(null);
+  const [addressForm, setAddressForm] = useState({ scheme: "https", fqdn: "", port: "443" });
 
   const load = () =>
     Promise.all([
@@ -148,6 +177,23 @@ export function NodesPage() {
     const timer = setInterval(() => void load(), 15_000);
     return () => clearInterval(timer);
   }, []);
+
+  /*
+   * While the command dialog is open, ask the node whether the installer has been used. The answer comes
+   * from this panel's own database (the claim writes to it), so it flips to "enrolled" the moment the
+   * installer finishes on the other machine — no guessing from a timer.
+   */
+  useEffect(() => {
+    if (!enrolled) return;
+    const id = enrolled.node.id;
+    const tick = () =>
+      api.get<{ pending: boolean; hasKey: boolean; enrolledAt: string | null; agentVersion: string | null }>(`/api/nodes/${id}/enrollment`)
+        .then((state) => setAgentState(state))
+        .catch(() => { /* keep the last known state */ });
+    void tick();
+    const timer = setInterval(tick, 4000);
+    return () => clearInterval(timer);
+  }, [enrolled?.node.id]);
 
   const testConnection = async (node: any) => {
     setTestingId(node.id);
@@ -193,9 +239,29 @@ export function NodesPage() {
                   <Pill tone={node.online ? "green" : node.lastStatus === "offline" ? "red" : "neutral"} dot>
                     {node.online ? "online" : node.lastStatus === "offline" ? "offline" : "not checked yet"}
                   </Pill>
+                  {node.tunnel?.configured ? (
+                    <Pill
+                      tone={node.tunnel.status === "running" ? "green" : node.tunnel.status === "failed" ? "red" : node.tunnel.status === "starting" ? "amber" : "neutral"}
+                      dot
+                    >
+                      tunnel {node.tunnel.status}{node.tunnel.mode === "quick" ? " · temporary" : ""}
+                    </Pill>
+                  ) : null}
+                  {can("node.view") ? (
+                    <Button size="sm" icon={<Cloud size={12} />} onClick={() => setTunnelNode(node)}>
+                      Tunnel
+                    </Button>
+                  ) : null}
                   {!node.isLocal && can("node.manage") ? (
                     <>
                       <Button size="sm" icon={<RefreshCw size={12} />} loading={testingId === node.id} onClick={() => void testConnection(node)}>Test</Button>
+                      <Button
+                        size="sm"
+                        icon={<Globe2 size={12} />}
+                        onClick={() => { setAddressNode(node); setAddressForm({ scheme: node.scheme, fqdn: node.fqdn, port: String(node.port) }); }}
+                      >
+                        Address
+                      </Button>
                       <Button size="sm" icon={<KeyRound size={12} />} onClick={() => { setKeyNode(node); setKeyValue(""); }}>Key</Button>
                       <Button size="sm" variant="danger" icon={<Trash2 size={12} />} onClick={() => setDeleteNode(node)}>Delete</Button>
                     </>
@@ -206,6 +272,12 @@ export function NodesPage() {
               <div className="grid grid-3" style={{ gap: 14 }}>
                 <div className="info-list" style={{ margin: -14 }}>
                   <div className="info-row"><span className="k">Address</span><span className="v mono text-xs">{node.scheme}://{node.fqdn}:{node.port}</span></div>
+                  {node.tunnel?.hostname ? (
+                    <div className="info-row">
+                      <span className="k">Tunnel</span>
+                      <span className="v"><CopyValue value={`https://${node.tunnel.hostname}`} title="Copy the tunnel URL" /></span>
+                    </div>
+                  ) : null}
                   <div className="info-row"><span className="k">Location</span><span className="v">{node.location ?? "—"}</span></div>
                   <div className="info-row"><span className="k">Servers</span><span className="v">{node.serverCount}{node.linkedServers ? ` (${node.linkedServers} this panel)` : ""}</span></div>
                   <div className="info-row"><span className="k">Version</span><span className="v">{node.daemonVersion ? `RSLMC ${node.daemonVersion}` : node.isLocal ? "this panel" : "unknown"}</span></div>
@@ -363,47 +435,115 @@ export function NodesPage() {
           {!enrolled ? (
             <Button
               variant="primary" loading={busy}
+              disabled={form.name.trim().length < 2 || form.domain.trim().length < 3}
               onClick={async () => {
                 setBusy(true);
                 try {
-                  const result = await api.post<{ agentKey: string; reachable: boolean; probeError: string | null; node: any; message: string }>("/api/nodes", {
-                    name: form.name, description: form.description || undefined, fqdn: form.fqdn,
-                    scheme: form.scheme, port: Number(form.port), location: form.location || undefined,
+                  const result = await api.post<{
+                    command: string; node: any; panelUrl: string; addressNote: string | null;
+                    enrollment: { fingerprint: string; expiresAt: string };
+                    agent: { scheme: string; port: number; host: string };
+                  }>("/api/nodes/enroll", {
+                    name: form.name.trim(),
+                    domain: form.domain.trim(),
+                    location: form.location || undefined,
+                    description: form.description || undefined,
                   });
-                  setEnrolled({ agentKey: result.agentKey, reachable: result.reachable, probeError: result.probeError, node: result.node });
+                  setEnrolled({
+                    command: result.command, node: result.node, fingerprint: result.enrollment.fingerprint,
+                    expiresAt: result.enrollment.expiresAt, agent: result.agent,
+                    addressNote: result.addressNote, panelUrl: result.panelUrl,
+                  });
+                  setAgentState({ pending: true, hasKey: false, enrolledAt: null, agentVersion: null });
                   await load();
-                } catch (err) { toast.fromError(err, "Could not register node"); }
+                } catch (err) { toast.fromError(err, "Could not create the node"); }
                 finally { setBusy(false); }
               }}
             >
-              Register node
+              Create node and show command
             </Button>
-          ) : null}
+          ) : (
+            <Button
+              icon={<RefreshCw size={13} />}
+              loading={verifying}
+              onClick={async () => {
+                setVerifying(true);
+                try {
+                  const result = await api.post<{ ok: boolean; error: string | null }>(`/api/nodes/${enrolled.node.id}/verify-enrollment`);
+                  if (result.ok) {
+                    toast.success("Node is answering", "It enrolled itself and the controller reached it on its agent port.");
+                    setOpen(false); setEnrolled(null);
+                  } else {
+                    toast.error("Not answering yet", result.error ?? "Run the command on that machine, then check again.");
+                  }
+                  await load();
+                } catch (error) { toast.fromError(error, "Could not check the node"); }
+                finally { setVerifying(false); }
+              }}
+            >
+              Check if it is up
+            </Button>
+          )}
         </>}
       >
         {enrolled ? (
           <div className="stack">
-            <Banner tone={enrolled.reachable ? "success" : "warning"} title={enrolled.reachable ? "Node registered and answering" : "Node registered — not answering yet"}>
-              {enrolled.reachable
-                ? "The address is reachable and the node reported its version. Paste the key below into that panel to finish enrolling it."
-                : `${enrolled.probeError ?? "No answer from that address."} That is expected before the key is installed on the node; after you paste the key, press Test connection.`}
+            <Banner tone="info" title={`Run this on ${enrolled.agent.host}`}>
+              One line. It installs the agent, enrols this machine, and leaves it listening on port{" "}
+              <span className="mono">{enrolled.agent.port}</span> — the only port you publish.
             </Banner>
-            <Field label="Agent key — shown once" required>
-              <div className="code-block">{enrolled.agentKey}</div>
+            <Field label="Installer command">
+              <div className="code-block" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{enrolled.command}</div>
             </Field>
-            <div className="text-xs faint">
-              Paste it on the node itself: that panel → Administration → Nodes → <strong>This panel as a node</strong> → Save key.
-              The key is stored hashed on the node; this panel keeps its own copy so it can sign its requests.
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <CopyValue value={enrolled.command} display="Copy command" mono={false} title="Copy the installer command" />
+              <Button
+                size="sm"
+                icon={<RefreshCw size={12} />}
+                onClick={async () => {
+                  try {
+                    const result = await api.post<{ command: string; enrollment: { fingerprint: string; expiresAt: string } }>(`/api/nodes/${enrolled.node.id}/enroll-command`);
+                    setEnrolled({ ...enrolled, command: result.command, fingerprint: result.enrollment.fingerprint, expiresAt: result.enrollment.expiresAt });
+                    toast.success("New command", "The previous token no longer works.");
+                  } catch (error) { toast.fromError(error, "Could not create a new command"); }
+                }}
+              >
+                New command
+              </Button>
+            </div>
+            <div className="info-list">
+              <div className="info-row"><span className="k">Token</span><span className="v mono text-xs">{enrolled.fingerprint}</span></div>
+              <div className="info-row"><span className="k">Single use</span><span className="v text-xs">{agentState?.hasKey ? "already used" : "not used yet"}</span></div>
+              <div className="info-row"><span className="k">Expires</span><span className="v text-xs">{minutesUntil(enrolled.expiresAt)}</span></div>
+              <div className="info-row"><span className="k">Controller URL</span><span className="v mono text-xs">{enrolled.panelUrl}</span></div>
+            </div>
+            <Banner tone="warning" title="The token is in that command">
+              It works once, for 30 minutes, and only from the machine being enrolled (the claim endpoint
+              accepts loopback only). After the installer runs, it is spent — anything that saw it, including
+              the shell history on that machine, is worthless. Do not paste this command into a chat or a ticket:
+              press <strong>New command</strong> if it leaked.
+            </Banner>
+            <div className="text-xs faint" style={{ lineHeight: 1.7 }}>
+              Then point your tunnel at it: Cloudflare Zero Trust → Public hostname{" "}
+              <span className="mono">{enrolled.agent.host}</span> → service <span className="mono">HTTP</span> →{" "}
+              <span className="mono">127.0.0.1:{enrolled.agent.port}</span>.{" "}
+              {enrolled.addressNote ? enrolled.addressNote : null}
             </div>
           </div>
         ) : (
           <div className="form-grid">
-            <Field label="Name" required><Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="eu-frankfurt-1" /></Field>
+            <Field label="Node name" required hint="How this machine appears in the panel.">
+              <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="eu-frankfurt-1" autoFocus />
+            </Field>
+            <Field label="Domain" required hint="The domain that will reach this machine — the one you will point your tunnel at.">
+              <Input value={form.domain} onChange={(event) => setForm({ ...form, domain: event.target.value })} placeholder="node1.example.com" />
+            </Field>
             <Field label="Location"><Input value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} placeholder="Frankfurt, DE" /></Field>
-            <Field label="Host / IP" required hint="The address this panel can reach the node on."><Input value={form.fqdn} onChange={(event) => setForm({ ...form, fqdn: event.target.value })} placeholder="node1.example.com" /></Field>
-            <Field label="Port" hint="The node panel's own port."><Input type="number" value={form.port} onChange={(event) => setForm({ ...form, port: Number(event.target.value) })} /></Field>
-            <Field label="Scheme"><Select value={form.scheme} onChange={(event) => setForm({ ...form, scheme: event.target.value })}><option value="https">https</option><option value="http">http</option></Select></Field>
             <Field label="Description"><Input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
+            <div className="text-xs faint" style={{ gridColumn: "1 / -1", lineHeight: 1.7 }}>
+              The controller will reach <span className="mono">http://{form.domain.trim() || "node1.example.com"}:5501</span> —
+              the agent's listener. Your tunnel forwards the domain there; the node's own panel stays private on that machine.
+            </div>
           </div>
         )}
       </Modal>
@@ -462,9 +602,69 @@ export function NodesPage() {
           } catch (error) { toast.fromError(error, "Could not remove the node"); }
         }}
       />
+
+      <Modal
+        open={Boolean(addressNode)}
+        onClose={() => setAddressNode(null)}
+        title={addressNode ? `Address of ${addressNode.name}` : "Node address"}
+        icon={<Globe2 size={14} />}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAddressNode(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              icon={<Save size={13} />}
+              onClick={async () => {
+                try {
+                  await api.patch(`/api/nodes/${addressNode.id}`, {
+                    scheme: addressForm.scheme,
+                    fqdn: addressForm.fqdn.trim(),
+                    port: Number(addressForm.port),
+                  });
+                  toast.success("Address saved", "Press Test to confirm the node answers there.");
+                  setAddressNode(null);
+                  await load();
+                } catch (error) { toast.fromError(error, "Could not save the address"); }
+              }}
+            >
+              Save
+            </Button>
+          </>
+        }
+      >
+        <div className="stack">
+          <p className="text-sm faint" style={{ margin: 0, lineHeight: 1.6 }}>
+            Where this controller reaches the node. For a node behind a Cloudflare Tunnel this is the tunnel's
+            hostname with <span className="mono">https</span> and port <span className="mono">443</span> — or use the
+            Tunnel dialog's "use as this node's address" once the tunnel is running.
+          </p>
+          <div className="form-grid">
+            <Field label="Scheme">
+              <Select value={addressForm.scheme} onChange={(event) => setAddressForm({ ...addressForm, scheme: event.target.value })}>
+                <option value="https">https</option>
+                <option value="http">http</option>
+              </Select>
+            </Field>
+            <Field label="Port"><Input type="number" min={1} max={65535} value={addressForm.port} onChange={(event) => setAddressForm({ ...addressForm, port: event.target.value })} /></Field>
+          </div>
+          <Field label="Hostname or IP" hint="A tunnel hostname (node1.example.com) or the machine's address (10.0.0.4).">
+            <Input value={addressForm.fqdn} onChange={(event) => setAddressForm({ ...addressForm, fqdn: event.target.value })} />
+          </Field>
+        </div>
+      </Modal>
+
+      {tunnelNode ? (
+        <TunnelDialog
+          node={{ id: tunnelNode.id, name: tunnelNode.name, isLocal: tunnelNode.isLocal, port: tunnelNode.port }}
+          open
+          onClose={() => setTunnelNode(null)}
+          onChanged={() => void load()}
+        />
+      ) : null}
     </>
   );
 }
+
 
 /* ------------------------- Server allocation ----------------------------- */
 
@@ -1501,10 +1701,31 @@ export function SystemPage() {
                 ),
               },
               { key: "Bun", value: data.panel.bunVersion },
+              {
+                key: "CPU build",
+                value: data.cpu ? (
+                  <span className="row" style={{ gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <Pill tone={data.cpu.recommendedBunBuild === "baseline" ? "amber" : data.cpu.recommendedBunBuild === "default" ? "green" : "neutral"}>
+                      {data.cpu.recommendedBunBuild === "baseline" ? "baseline Bun required" : data.cpu.recommendedBunBuild === "default" ? "default Bun" : `no AVX2 split (${data.cpu.arch})`}
+                    </Pill>
+                    <span className="text-xs faint" title={data.cpu.note}>{data.cpu.avx2 === null ? "AVX2 unknown" : data.cpu.avx2 ? "AVX2 present" : "no AVX2"}</span>
+                  </span>
+                ) : "unknown",
+              },
               { key: "Managed processes", value: data.managedProcesses.length },
             ]}
           />
         </Card>
+
+        {data.cpu && data.cpu.recommendedBunBuild === "baseline" ? (
+          <div style={{ gridColumn: "1 / -1" }}>
+            <Banner tone="warning" title="This CPU needs Bun's baseline build">
+              {data.cpu.note}
+              {data.cpu.model ? ` (${data.cpu.model})` : ""} If you installed Bun yourself and the panel or
+              <span className="mono"> bun install </span> dies with "Illegal instruction", that is this — not a broken release.
+            </Banner>
+          </div>
+        ) : null}
 
         <Card title="Host" icon={<Cpu size={12} />} bodyClass="tight">
           <InfoList

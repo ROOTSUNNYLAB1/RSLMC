@@ -194,6 +194,29 @@ export function nodeServerInventory(): { id: number; uuid: string; name: string;
   );
 }
 
+/**
+ * A node's own agent key, when it was handed one at install time (`install.sh --agent`, which writes
+ * `RSLMC_AGENT_SECRET` into the env file). Same shape as the panel's host key, so nothing downstream
+ * cares where it came from — what matters is that this machine can authenticate the controller without a
+ * human pasting anything.
+ */
+export function agentKeyFromEnv(): string | null {
+  const value = (process.env.RSLMC_AGENT_SECRET ?? "").trim();
+  if (value.length < 24) return null;
+  return value;
+}
+
+/** Called once at boot by an agent install: no operator, no dialog, no key on screen. */
+export function adoptAgentKeyFromEnv(): boolean {
+  const key = agentKeyFromEnv();
+  if (!key) return false;
+  if (isAgentKey(key)) return false; // already adopted on an earlier boot
+  const label = (process.env.RSLMC_AGENT_PANEL ?? "").trim() || "controller";
+  setAgentKey(key, label);
+  recordAgentEvent("key.adopted", `from installer (${label})`);
+  return true;
+}
+
 export function generateAgentKey(): string {
   return randomBytes(32).toString("base64url");
 }

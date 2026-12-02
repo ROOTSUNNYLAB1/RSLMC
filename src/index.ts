@@ -6,6 +6,7 @@ import { handleApiRequest, describeRoutes } from "./api";
 import { loadDockerConfig } from "./api/panel-routes";
 import { upgradeWebSocket, websocketHandlers, startWsHeartbeat, wsStats } from "./api/ws";
 import { startScheduler, stopScheduler } from "./services/schedules";
+import { resumeEnabledTunnels, stopAllTunnels } from "./tunnels/manager";
 import { adoptRelays, handOffForPanelRestart, reconcileContainers, reconcileForeignProcesses, runningServerCount, shutdownAll, waitForIdle } from "./processes/manager";
 import { probeDocker } from "./runtime/docker";
 import { completeRestartOnBoot, registerRestartHandlers } from "./update/restart";
@@ -15,6 +16,8 @@ import { detectCgroups } from "./resources/cgroups";
 import { startAutoStartServers } from "./services/autostart";
 import { pruneGhostServers } from "./services/servers";
 import { startNodeHeartbeats, stopNodeHeartbeats } from "./nodes/heartbeat";
+import { adoptAgentKeyFromEnv } from "./nodes/agent";
+import { agentEdgeEnabled, startAgentEdge, stopAgentEdge } from "./nodes/agent-edge";
 
 async function main(): Promise<void> {
   const bootStarted = Date.now();
@@ -26,6 +29,13 @@ async function main(): Promise<void> {
   if (DATA_LOCATION.note) console.warn(`[rslmc] ${DATA_LOCATION.note}`);
   loadAppSecret();
   getDb();
+  /*
+   * An agent install carries its node key in the env file (install.sh --agent). Adopting it before
+   * anything else means the first thing this process does is become a node: no key on screen, no dialog,
+   * no window where the edge is up but unauthenticated.
+   */
+  if (adoptAgentKeyFromEnv()) console.log("[rslmc-agent] Adopted this machine's agent key from the installer.");
+  
   // A Docker endpoint saved from the panel must be in force before the first probe, otherwise the
   // wizard would report "not available" for one page load after a restart and look broken.
   loadDockerConfig();
@@ -83,6 +93,19 @@ async function main(): Promise<void> {
     console.error(`[rslmc] relay adoption failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 
+  /*
+   * Cloudflare tunnels are the only route to a node that has no open inbound port, so one that was
+   * running when the panel went down is started again here. Each result is logged with the node's own
+   * error text; a tunnel that cannot start never blocks the panel from booting.
+   */
+  try {
+    const tunnels = resumeEnabledTunnels();
+    if (tunnels.started > 0) console.log(`[rslmc] resumed ${tunnels.started} Cloudflare tunnel(s)`);
+    if (tunnels.failed > 0) console.warn(`[rslmc] ${tunnels.failed} Cloudflare tunnel(s) could not be resumed — see Admin → Nodes`);
+  } catch (error) {
+    console.error(`[rslmc] tunnel resume failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   // A server started before a panel restart has no entry in the process table; adopt it so the UI
   // reports "recovering" instead of the stale status persisted in SQLite (often a failed install).
   try {
@@ -114,6 +137,15 @@ async function main(): Promise<void> {
 
   // Remote nodes: handshake every 15 s, server inventory every 5 s (see nodes/heartbeat.ts).
   startNodeHeartbeats();
+
+  /*
+   * The agent edge (port 5501) only starts on a machine that was enrolled as a node.
+   *
+   * A controller that has never been enrolled must not open an extra port — an install that is not a
+   * node should look exactly like an install that is not a node. On an enrolled machine it is the
+   * address the controller actually talks to, so it starts with the panel and restarts with it.
+   */
+  if (agentEdgeEnabled()) startAgentEdge();
 
   const cgroups = detectCgroups();
   const stats = hostStats();
@@ -296,10 +328,17 @@ const server = Bun.serve({
    * they never notice the panel was gone.
    */
   registerRestartHandlers({
-    handOff: () => handOffForPanelRestart(),
+    handOff: () => {
+      // Tunnels are re-started by the new process from the database (enabled=1), so they are stopped
+      // here rather than left as orphans of a dead parent.
+      stopAllTunnels();
+      stopAgentEdge();
+      return handOffForPanelRestart();
+    },
     async shutdown() {
       stopUpdateWatcher();
       stopScheduler();
+      stopAgentEdge();
       server.stop(true);
       await new Promise((resolve) => setTimeout(resolve, 350));
       closeDb();
@@ -361,6 +400,7 @@ const server = Bun.serve({
     stopScheduler();
     stopUpdateWatcher();
     stopNodeHeartbeats();
+    stopAllTunnels();
     shutdownAll();
     // Give running servers the chance to stop gracefully before the panel exits (bounded).
     await waitForIdle(9000);

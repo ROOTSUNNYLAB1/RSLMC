@@ -13,10 +13,13 @@ import { listManaged } from "../processes/manager";
 import { PERMISSIONS, ALL_PERMISSIONS } from "../shared/permissions";
 import { backupDatabase, getSetting } from "../database";
 import { APP_VERSION, MODE, PORT, PATHS, DATA_LOCATION } from "../shared/config";
+import { cpuCapabilities } from "../runtime/cpu";
 import { backupStorageSummary } from "../services/backups";
 import { pruneOldMetrics } from "../database";
 import { recordAudit } from "../services/audit";
 import { publicNode, assertNoSelfLoop } from "./node-routes";
+import { nodeSelfState } from "../nodes/agent";
+import { agentEdgeStatus } from "../nodes/agent-edge";
 import { assertNodeHostAllowed } from "../nodes/address";
 import { getNode, probeNode } from "../nodes/client";
 import { generateAgentKey } from "../nodes/agent";
@@ -161,6 +164,17 @@ export function registerAdminRoutes(api: Router): void {
         dataDir: PATHS.data, dataDirSource: DATA_LOCATION.source, dataDirNote: DATA_LOCATION.note,
       },
       host: hostStats(),
+      /*
+       * Which Bun build this machine needs. An operator whose install died with `trap invalid opcode`
+       * finds the cause here in one line, instead of in a log they have already scrolled past.
+       */
+      cpu: cpuCapabilities(),
+      /*
+       * The agent edge (port 5501). Only a machine enrolled as a node runs one, and an operator who has
+       * to forward that port needs to see whether it is actually listening — a tunnel pointed at a
+       * closed port is the most common "the node is unreachable" report.
+       */
+      agent: { enrolled: nodeSelfState().enabled, edge: agentEdgeStatus() },
       enforcement: describeEnforcement(cgroups),
       cgroups,
       managedProcesses: listManaged(),
@@ -293,26 +307,24 @@ export function registerAdminRoutes(api: Router): void {
 
   api.post("/api/nodes", async (ctx) => {
     requirePermission(ctx.user, "node.manage");
-    const body = await ctx.body();
+    const body = await ctx.body<Record<string, unknown>>();
     const input = validate(
       {
         name: v.string({ min: 2, max: 60, pattern: /^[A-Za-z0-9 _.-]+$/ }),
         description: v.string({ max: 300, optional: true }),
-        fqdn: v.string({ min: 3, max: 253 }),
-        scheme: v.oneOf(["http", "https"] as const),
-        port: v.number({ integer: true, min: 1, max: 65535 }),
         location: v.string({ max: 120, optional: true }),
         public: v.boolean({ optional: true }),
+        fqdn: v.string({ min: 1, max: 253 }),
+        scheme: v.string({ max: 8 }),
+        port: v.number({ min: 1, max: 65535, integer: true }),
       },
       body,
     );
+
     const exists = queryOne("SELECT id FROM nodes WHERE name = ?", [input.name]);
     if (exists) throw badRequest("A node with that name already exists");
     // A node that points at this very panel would forward requests into a loop.
-    assertNoSelfLoop(
-      { scheme: input.scheme!, fqdn: input.fqdn!, port: input.port! } as any,
-      PORT,
-    );
+    assertNoSelfLoop(input as any, PORT);
     /*
      * The address is fetched again every 15 s for as long as the node exists, so it is validated once
      * here: no loopback, no cloud metadata endpoints (169.254.169.254, 100.100.100.200, fd00:ec2::254)
@@ -356,17 +368,47 @@ export function registerAdminRoutes(api: Router): void {
     );
   });
 
+  /**
+   * Edit a node — including its address.
+   *
+   * The address fields were missing here and that made a whole class of problems unfixable from the
+   * UI: a node moved to a new IP, or a node now published through a Cloudflare tunnel whose hostname
+   * changed, had no editable address at all. Only the tunnel shortcut ("use as this node's address")
+   * could set one. Validated here for the same reason as at creation, and the self-loop guard runs on
+   * the *resulting* address so an edit cannot turn this panel into a node of itself.
+   */
   api.patch("/api/nodes/:id", async (ctx) => {
     requirePermission(ctx.user, "node.manage");
-    const body = await ctx.body<{ name?: string; description?: string; maintenance?: boolean; public?: boolean; location?: string }>();
+    const body = await ctx.body<{
+      name?: string; description?: string; maintenance?: boolean; public?: boolean; location?: string;
+      fqdn?: string; scheme?: string; port?: number;
+    }>();
     const node = queryOne<any>("SELECT * FROM nodes WHERE id = ?", [Number(ctx.params.id)]);
     if (!node) throw notFound("Node not found");
-    run("UPDATE nodes SET name = ?, description = ?, maintenance = ?, public = ?, location = ? WHERE id = ?", [
+
+    const fqdn = (body.fqdn ?? node.fqdn).trim().toLowerCase();
+    const scheme = body.scheme ?? node.scheme;
+    const port = body.port ?? node.port;
+    if (body.fqdn !== undefined || body.scheme !== undefined || body.port !== undefined) {
+      if (node.is_local === 1) throw badRequest("The local node's address is this panel — it cannot be edited.");
+      if (!/^[a-z0-9.-]+$/.test(fqdn)) throw badRequest(`"${fqdn}" is not a valid hostname or IP address.`);
+      if (scheme !== "http" && scheme !== "https") throw badRequest("The scheme must be http or https.");
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw badRequest("The port must be between 1 and 65535.");
+      assertNoSelfLoop({ ...node, fqdn, scheme, port } as any, PORT);
+    }
+
+    run("UPDATE nodes SET name = ?, description = ?, maintenance = ?, public = ?, location = ?, fqdn = ?, scheme = ?, port = ?, last_status = NULL, last_error = NULL WHERE id = ?", [
       body.name ?? node.name, body.description ?? node.description,
       (body.maintenance ?? node.maintenance === 1) ? 1 : 0,
       (body.public ?? node.public === 1) ? 1 : 0,
-      body.location ?? node.location, node.id,
+      body.location ?? node.location,
+      fqdn, scheme, port, node.id,
     ]);
+    recordAudit({
+      actorId: ctx.user!.id, actorName: ctx.user!.username, action: "node.updated", ip: ctx.clientIp,
+      targetType: "node", targetId: node.id,
+      metadata: body.fqdn !== undefined || body.port !== undefined ? { address: `${scheme}://${fqdn}:${port}` } : undefined,
+    });
     return json({ ok: true });
   });
 
