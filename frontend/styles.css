@@ -3325,3 +3325,95 @@ html[data-theme] body { transition: background-color 220ms var(--ease); }
   overflow-wrap: anywhere;
   text-align: right;
 }
+
+/* ---------------------------------------------------------------------------
+   Bootstrap splash — the shell drawn before the session answers.
+   The point is continuity: same sidebar width, same header height, same card
+   grid as the dashboard, so the first paint and the loaded page are the same
+   picture. Blocks are neutral, never coloured like real data.
+   --------------------------------------------------------------------------- */
+.splash-shell { min-height: 100vh; min-height: 100dvh; background: var(--bg); }
+.splash-sidebar { pointer-events: none; }
+.splash-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
+  /* Must clear .nav-item (which is an <a>) — otherwise the sketch shows link colours. */
+  opacity: 0.5;
+  color: inherit;
+  text-decoration: none;
+}
+/* Reuses .main / .topbar / .content so the sketch has exactly the real geometry. */
+.splash-main { pointer-events: none; }
+.splash-header { gap: 12px; }
+.splash-body { display: flex; flex-direction: column; gap: 18px; }
+.splash-cards {
+  display: grid;
+  /* Two columns on a phone, four on a desktop — the same responsive behaviour as the real cards. */
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+}
+.splash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.splash-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  flex: 1 1 auto;
+}
+.splash-rows { display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+.splash-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.splash-row .splash-block:last-child { opacity: 0.5; }
+/* The middle bar is a percentage of the row, so it must be allowed to shrink — otherwise the fixed
+   trailing badge pushes the row past the card on narrow screens. */
+.splash-row > .splash-block:nth-child(2) { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.splash-block {
+  display: block;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+  animation: splash-pulse 1.9s ease-in-out infinite;
+}
+/* One shared pulse keeps the whole sketch breathing together instead of forty separate blinks. */
+.splash-block:nth-child(2n) { animation-delay: 300ms; }
+.splash-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 26px 22px;
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  color: var(--text-faint);
+}
+@keyframes splash-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-rows { display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+.splash-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.splash-row .splash-block:last-child { opacity: 0.5; }
+/* The middle bar is a percentage of the row, so it must be allowed to shrink — otherwise the fixed
+   trailing badge pushes the row past the card on narrow screens. */
+.splash-row > .splash-block:nth-child(2) { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.splash-block { animation: none; opacity: 0.6; }
+}
+@media (max-width: 920px) {
+  .splash-sidebar { display: none; }
+  .splash-body { padding: 18px 16px; }
+  .splash-header { padding: 0 16px; }
+  .splash-status { padding: 0 16px 18px; }
+}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
-import { Ban, Compass, Home, Lock, ServerCog, ShieldAlert } from "lucide-react";
+import { Ban, Compass, Home, Loader2, Lock, ServerCog, ShieldAlert } from "lucide-react";
 import type { ServerSummary, UserPublic } from "../src/shared/types";
 import { Shell } from "./components/layout";
 import { Banner, Button, Card, EmptyState, Loading } from "./components/ui";
@@ -74,11 +74,79 @@ const ADMIN_PAGES: Record<string, { label: string; permission: string | string[]
   about: { label: "About", permission: ["system.manage", "node.view"] },
 };
 
+/**
+ * First render happens before `/api/session` answers, so this screen is the first thing a signed-in
+ * operator (and anyone auto-signed-in from a cookie) ever sees. It used to be a lone spinner floating
+ * in a 1350x680 void, which read as "broken", not "loading".
+ *
+ * It now draws the real frame — the 234px sidebar, the header bar and the shape of the page — in
+ * neutral skeleton blocks, so the panel appears to assemble rather than pop in from nowhere. It is a
+ * layout sketch only: no invented numbers, no fake status.
+ */
 function Splash({ label = "Loading RSLMC…" }: { label?: string }) {
   return (
-    <div className="auth-shell" style={{ minHeight: "100vh" }}>
-      <div className="auth-panel" style={{ display: "grid", placeItems: "center", minHeight: 200 }}>
-        <Loading label={label} />
+    <div className="app-shell splash-shell" role="status" aria-live="polite" aria-label={label}>
+      <aside className="sidebar splash-sidebar" aria-hidden>
+        <div className="sidebar-brand">
+          <span className="brand-mark">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="3" width="8" height="8" rx="1.4" fill="#3ecf72" opacity="0.9" />
+              <rect x="13" y="3" width="8" height="8" rx="1.4" fill="#3ecf72" opacity="0.45" />
+              <rect x="3" y="13" width="8" height="8" rx="1.4" fill="#3ecf72" opacity="0.45" />
+              <rect x="13" y="13" width="8" height="8" rx="1.4" fill="#3ecf72" opacity="0.22" />
+            </svg>
+          </span>
+          <div>
+            <div className="brand-name">RSLMC</div>
+            <div className="brand-sub">Server Panel</div>
+          </div>
+        </div>
+        <div className="sidebar-scroll">
+          <div className="nav-section">
+            <div className="nav-section-label">Navigation</div>
+            {Array.from({ length: 8 }).map((_, index) => (
+              <div key={index} className="splash-nav-row">
+                <span className="splash-block" style={{ width: 14, height: 14, borderRadius: 4 }} />
+                <span className="splash-block" style={{ width: `${58 + ((index * 13) % 38)}%`, height: 9 }} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </aside>
+
+      <div className="main splash-main" aria-hidden>
+        <div className="topbar splash-header">
+          <span className="splash-block" style={{ width: 132, height: 11 }} />
+          <span className="splash-block" style={{ width: 26, height: 26, borderRadius: 7, marginLeft: "auto" }} />
+        </div>
+        <div className="content splash-body">
+          <span className="splash-block" style={{ width: 190, height: 20, borderRadius: 6 }} />
+          <div className="splash-cards">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="splash-card">
+                <span className="splash-block" style={{ width: 68, height: 8 }} />
+                <span className="splash-block" style={{ width: 96, height: 16, borderRadius: 5 }} />
+              </div>
+            ))}
+          </div>
+          <div className="splash-panel">
+            <span className="splash-block" style={{ width: 120, height: 9 }} />
+            {/* Rows rather than one slab: a filled rectangle this large reads as a broken image. */}
+            <div className="splash-rows">
+              {[92, 74, 84, 61, 78].map((width, index) => (
+                <div key={index} className="splash-row">
+                  <span className="splash-block" style={{ width: 16, height: 16, borderRadius: 5 }} />
+                  <span className="splash-block" style={{ width: `${width}%`, height: 9 }} />
+                  <span className="splash-block" style={{ width: 54, height: 9, marginLeft: "auto" }} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="splash-status">
+          <Loader2 size={13} className="spin" style={{ animation: "spin 900ms linear infinite" }} />
+          <span>{label}</span>
+        </div>
       </div>
     </div>
   );
