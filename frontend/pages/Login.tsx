@@ -108,6 +108,16 @@ function AuthLayout({ setup, children }: { setup: SetupInfo | null; children: Re
           </div>
         </aside>
 
+        {/* Phones never showed the brand: the hero (which carries it) is hidden below 920px, so the
+            sign-in page opened with a bare form and no identity at all. */}
+        <div className="auth-mobile-brand" aria-hidden={false}>
+          <BrandMark />
+          <div>
+            <strong>RSLMC</strong>
+            <span>Minecraft Server Panel</span>
+          </div>
+        </div>
+
         <main className="auth-main">{children}</main>
       </div>
     </div>

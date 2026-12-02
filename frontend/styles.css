@@ -844,29 +844,42 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
    right. Same charcoal palette and motion language as the panel itself.
    ======================================================================== */
 .auth-shell {
-  /* dvh so a phone's collapsing toolbar does not add a phantom scrollbar; the padding is part of
-     the box, so the frame can use every pixel between the edges. */
+  /*
+   * Full-bleed sign-in.
+   *
+   * This used to be a 1000px card floating in the middle of a dark page — a window inside a window,
+   * which read as "dialog" rather than "the panel's door". The frame now fills the viewport edge to
+   * edge: no outer padding, no border, no radius, no drop shadow. The two panes are the page.
+   *
+   * dvh (not vh) so a phone's collapsing toolbar cannot add a phantom scrollbar, and `min-height`
+   * rather than a fixed height so an unusually short window still scrolls instead of clipping the
+   * form. Nothing here depends on the viewport width: the split is the same on a 1366x768 laptop and
+   * a 3440px monitor.
+   */
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
-  place-items: center;
   box-sizing: border-box;
-  padding: clamp(12px, 2.8vh, 32px) clamp(12px, 2.2vw, 24px);
+  margin: 0;
+  padding: 0;
   background:
-    radial-gradient(820px 420px at 18% -8%, var(--accent-soft), transparent 68%),
-    radial-gradient(720px 420px at 96% 106%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 70%),
+    radial-gradient(900px 480px at 16% -10%, var(--accent-soft), transparent 68%),
+    radial-gradient(820px 480px at 98% 108%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 70%),
     var(--bg);
 }
 .auth-frame {
-  width: min(1000px, 100%);
+  /* The whole viewport: one column on narrow screens, two panes above 920px. */
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(348px, 400px);
+  grid-template-columns: minmax(0, 1fr);
   background: var(--surface);
-  border: 1px solid var(--border-2);
-  border-radius: 14px;
+  border: 0;
+  border-radius: 0;
   overflow: hidden;
-  box-shadow: var(--shadow-md);
-  animation: rslm-rise var(--t-slow) var(--ease-out) both;
+  box-shadow: none;
+  animation: rslm-fade var(--t-slow) var(--ease) both;
 }
 
 /* ----- left: capability panel ----- */
@@ -874,7 +887,8 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: clamp(16px, 3vh, 28px) clamp(18px, 2.4vw, 30px) clamp(14px, 2.4vh, 24px);
+  /* Wide gutters on a full-screen pane, so the text does not hug the window edge. */
+  padding: clamp(22px, 4.4vh, 52px) clamp(24px, 4vw, 64px) clamp(18px, 3.4vh, 44px);
   border-right: 1px solid var(--border);
   background-color: var(--bg-sidebar);
   background-image:
@@ -906,7 +920,16 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   color: var(--text-ghost);
   margin-top: 3px;
 }
-.auth-hero-body { margin-top: clamp(14px, 3.2vh, 30px); flex: 1; }
+/* Full height means the copy should sit in the optical middle, not cling to the top edge — otherwise
+   a 1080p window leaves two hundred pixels of empty pane under the list. */
+.auth-hero-body {
+  margin-top: clamp(14px, 3.2vh, 30px);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 68ch;
+}
 .auth-hero-body h2 {
   margin: 0;
   font-size: clamp(20px, 1.1vw + 9px, 24px);
@@ -920,7 +943,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   font-size: clamp(11.5px, 0.9vh + 5px, 12.5px);
   line-height: 1.62;
   color: var(--text-dim);
-  max-width: 40ch;
+  max-width: 46ch;
 }
 .auth-hero-list { list-style: none; margin: clamp(14px, 2.8vh, 26px) 0 0; padding: 0; display: grid; gap: clamp(10px, 2vh, 15px); }
 .auth-hero-list li {
@@ -971,10 +994,10 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .auth-hero-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--border-3); }
 
 /* ----- right: form ----- */
-.auth-main { padding: clamp(18px, 3.2vh, 30px) clamp(18px, 2.2vw, 28px); display: grid; align-items: center; background: var(--surface); }
+.auth-main { padding: clamp(24px, 4.4vh, 52px) clamp(22px, 3.4vw, 56px); display: grid; align-items: center; justify-items: center; background: var(--surface); }
 .auth-card {
   width: 100%;
-  max-width: 360px;
+  max-width: 380px;
   margin: 0 auto;
   background: transparent;
   border: 0;
@@ -1156,12 +1179,63 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   .auth-card-head p { display: none; }
 }
 
+/* Brand line for narrow screens: hidden whenever the hero pane is visible. */
+.auth-mobile-brand { display: none; }
+
+/* Above 920px the frame becomes the two panes; the hero keeps its own full height. */
+@media (min-width: 921px) {
+  .auth-frame { grid-template-columns: minmax(0, 1fr) minmax(380px, 40vw); }
+}
+
+/*
+ * Wide screens get a little more presence instead of more emptiness: the pane is 1150px wide on a
+ * 1920 display, and a 360px form floating in it looks lost. The type scale goes up with the room, which
+ * is what makes a full-screen sign-in feel designed rather than stretched.
+ */
+@media (min-width: 1400px) {
+  .auth-hero { padding: clamp(32px, 5vh, 64px) clamp(40px, 4.6vw, 96px); }
+  .auth-hero-body h2 { font-size: 30px; }
+  .auth-hero-body > p { font-size: 13.5px; max-width: 52ch; }
+  .auth-hero-list { gap: 18px; margin-top: 30px; }
+  .auth-hero-list b { font-size: 13.5px; }
+  .auth-hero-list span:not(.auth-hero-icon) { font-size: 12.5px; }
+  .auth-hero-icon { width: 32px; height: 32px; }
+  .auth-hero-list li { grid-template-columns: 32px minmax(0, 1fr); gap: 13px; }
+  .auth-main { padding: 56px clamp(40px, 4.4vw, 88px); }
+  .auth-card { max-width: 420px; }
+  .auth-card-head h1 { font-size: 22px; }
+  .auth-card-head p { font-size: 13px; }
+}
+
 @media (max-width: 920px) {
-  .auth-shell { padding: 20px 16px; align-items: start; }
-  .auth-frame { grid-template-columns: minmax(0, 1fr); border-radius: 12px; }
+  /* Phone / narrow window: the form is the page. It stays centred and never touches the edges. */
+  .auth-shell { align-items: stretch; }
   .auth-hero { display: none; }
-  .auth-main { padding: 26px 20px; }
-  .auth-card { max-width: 400px; padding: 0; }
+  .auth-main { padding: 32px 20px; align-items: center; }
+  .auth-card { max-width: 400px; }
+  .auth-mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-self: center;
+    align-self: start;
+    padding: 26px 20px 0;
+  }
+  .auth-mobile-brand strong {
+    display: block;
+    font-family: var(--display);
+    font-size: 15px;
+    letter-spacing: 0.06em;
+    line-height: 1.1;
+  }
+  .auth-mobile-brand span {
+    display: block;
+    margin-top: 3px;
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-ghost);
+  }
 }
 
 .banner {

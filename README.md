@@ -62,7 +62,7 @@ dead button. Every metric, console line and player list comes from the real proc
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/login.png" alt="Sign-in screen"><br><sub><b>Sign-in</b> — two-pane layout, optional Discord/Google buttons, honest session warnings.</sub></td>
+<td width="50%"><img src="docs/screenshots/login.png" alt="Sign-in screen"><br><sub><b>Sign-in</b> — full-screen two-pane layout (no floating card), optional Discord/Google buttons, honest session warnings.</sub></td>
 <td width="50%"><img src="docs/screenshots/themes.png" alt="Theme picker"><br><sub><b>13 themes</b> — each swatch previews the panel; status colours stay fixed.</sub></td>
 </tr>
 <tr>
