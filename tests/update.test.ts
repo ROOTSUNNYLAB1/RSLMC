@@ -21,8 +21,22 @@ const BUILD_DIR = mkdtempSync(join(tmpdir(), "rslmc-build-"));
 process.env.RSLMC_DATA_DIR = DATA_DIR;
 process.env.RSLMC_ALLOW_INSECURE_UPDATE_FEED = "1";
 
-// A CalVer newer than this build, so the fixture always looks like an available upgrade.
-const TARGET_VERSION = "2026.11.20";
+/*
+ * A CalVer newer than this build, so the fixture always looks like an available upgrade.
+ *
+ * Derived from the shipped version instead of hard-coded: this file used to say `2026.11.20`, which
+ * stopped being "newer" when the panel reached that date, and three unrelated tests failed for it.
+ * Day+7 is always ahead, and the patch number is bumped too so a same-day release still sorts above.
+ */
+const SHIPPED = (JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version: string }).version;
+const [SHIP_YEAR, SHIP_MONTH, SHIP_DAY, SHIP_BUILD] = SHIPPED.split(".").map(Number) as [number, number, number, number];
+const ahead = new Date(Date.UTC(SHIP_YEAR, SHIP_MONTH - 1, SHIP_DAY + 7));
+const TARGET_VERSION = [
+  ahead.getUTCFullYear(),
+  String(ahead.getUTCMonth() + 1).padStart(2, "0"),
+  String(ahead.getUTCDate()).padStart(2, "0"),
+  SHIP_BUILD + 1,
+].join(".");
 
 interface FakeRelease {
   tag: string;
