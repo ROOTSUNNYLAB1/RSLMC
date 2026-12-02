@@ -6,8 +6,8 @@ import { recordActivity } from "../services/audit";
 import { bus } from "../events/bus";
 import { query } from "../database";
 import {
-  GitHubError, checksumAsset, installerAsset, listAvailableVersions, repositorySlug, repositoryUrl,
-  type GitHubRelease,
+  GitHubError, checksumAsset, installerAsset, listAvailableVersions, rateLimitInfo, repositorySlug,
+  repositoryUrl, type GitHubRelease,
 } from "./github";
 
 /**
@@ -64,6 +64,10 @@ export interface UpdateSnapshot {
   source: "releases" | "tags" | "unknown";
   checking: boolean;
   installing: boolean;
+  /** When the watcher will next talk to GitHub, and why it is waiting that long. */
+  nextCheckAt: string | null;
+  /** Last quota figures GitHub reported for this IP (unauthenticated: 60 per hour, shared). */
+  rateLimit: { limit: number | null; remaining: number | null; resetAt: string | null } | null;
 }
 
 interface SettingsRow {
@@ -89,7 +93,20 @@ interface SettingsRow {
   installed_at: string | null;
 }
 
-const MIN_INTERVAL = 30;
+/**
+ * Floor for the automatic check, in minutes.
+ *
+ * This used to be 30 while the watcher ignored `intervalMinutes` altogether and polled GitHub every
+ * 60 seconds — 1440 requests a day from a single panel against an unauthenticated allowance of 60
+ * per hour *per IP*. That is what exhausted the quota on operators' VPSes (and whatever else shares
+ * that address), and it is why GitHub started answering 403 to everything else running there.
+ *
+ * Nothing on this page changes more than a few times a week, so a day is generous; an operator who
+ * wants an answer sooner presses "Check now" (an explicit action, at most a couple of taps).
+ */
+const MIN_INTERVAL = 24 * 60;
+const DEFAULT_INTERVAL = 24 * 60;
+const MAX_INTERVAL = 30 * 24 * 60;
 
 function row(): SettingsRow {
   const existing = queryOne<SettingsRow>("SELECT * FROM panel_update_settings WHERE id = 1");
@@ -103,7 +120,7 @@ export function getSettings(): UpdateSettings {
   return {
     autoCheck: settings.auto_check === 1,
     includePrerelease: settings.include_prerelease === 1,
-    intervalMinutes: Math.max(MIN_INTERVAL, Number(settings.interval_minutes) || 360),
+    intervalMinutes: Math.max(MIN_INTERVAL, Number(settings.interval_minutes) || DEFAULT_INTERVAL),
     repository: settings.repository || repositorySlug(),
   };
 }
@@ -116,7 +133,7 @@ export function saveSettings(patch: Partial<UpdateSettings>): UpdateSettings {
     intervalMinutes:
       patch.intervalMinutes === undefined
         ? current.intervalMinutes
-        : Math.min(24 * 60, Math.max(MIN_INTERVAL, Math.round(Number(patch.intervalMinutes) || current.intervalMinutes))),
+        : Math.min(MAX_INTERVAL, Math.max(MIN_INTERVAL, Math.round(Number(patch.intervalMinutes) || current.intervalMinutes))),
     repository: current.repository,
   };
   run(
@@ -271,6 +288,16 @@ export function snapshot(): UpdateSnapshot {
     source: lastSource === "unknown" && settings.latest_version ? "releases" : lastSource,
     checking,
     installing: isInstalling(),
+    nextCheckAt: getSettings().autoCheck ? new Date(Date.now() + msUntilNextCheck()).toISOString() : null,
+    rateLimit: (() => {
+      const info = rateLimitInfo();
+      if (!info) return null;
+      return {
+        limit: info.limit,
+        remaining: info.remaining,
+        resetAt: info.resetAt ? new Date(info.resetAt * 1000).toISOString() : null,
+      };
+    })(),
   };
 }
 
@@ -313,24 +340,48 @@ export function installedAt(): string | null {
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
+let startedAt = 0;
+
+/** Milliseconds until the next automatic check, based on the stored interval and the last attempt. */
+export function msUntilNextCheck(now = Date.now()): number {
+  const settings = getSettings();
+  const interval = Math.max(MIN_INTERVAL, settings.intervalMinutes) * 60_000;
+  const lastCheckedRaw = row().last_checked_at;
+  const lastChecked = lastCheckedRaw ? Date.parse(lastCheckedRaw) : NaN;
+  // Never checked (fresh install, or the row was cleared): due at once — the first boot should learn
+  // the version it is running against without waiting a day.
+  if (!Number.isFinite(lastChecked)) return 0;
+  // A clock that moved backwards must not turn into a 20-year wait: anchor no further back than boot.
+  const anchor = Math.max(lastChecked, Math.min(startedAt || 0, lastChecked));
+  return Math.max(18_000, anchor + interval - now);
+}
+
 /**
- * Polls on the configured interval. The interval is re-read on every tick so changing it in the UI
- * takes effect without a restart. One immediate check runs 20 s after boot — late enough not to
- * compete with server autostart, early enough that the badge is honest within the first minute.
+ * Automatic checks, on the operator's schedule.
+ *
+ * The timer only wakes up to *decide*, once a minute; the network request happens only when
+ * `msUntilNextCheck` says the interval has actually elapsed — and never twice within a minute, even
+ * if the clock jumps. A failed attempt still counts as an attempt (`last_checked_at` is written on
+ * both paths), so a rate-limited panel backs off instead of hammering GitHub in a retry loop.
+ *
+ * On boot: at most one check, and only when the interval has genuinely elapsed (or nothing has ever
+ * been checked). Restarting the panel ten times must not cost ten API calls.
  */
 export function startUpdateWatcher(options: { checkNow?: boolean } = {}): void {
   if (timer) return;
+  startedAt = Date.now();
   const tick = () => {
     try {
       const settings = getSettings();
       if (!settings.autoCheck) return;
+      if (msUntilNextCheck() > 0) return;
       void checkForUpdates({ notifyAdmins: true });
     } catch {
       /* settings table missing during a very early boot — the next tick retries */
     }
   };
-  // After a restart the previous check's result is stale by definition; refresh it almost at once
-  // so Administration → About never shows an empty channel for a whole minute.
+  // `checkNow` means "the update page was just installed/restarted": force a single check only if the
+  // interval is genuinely due, otherwise just let the stored result stand.
   setTimeout(tick, options.checkNow ? 1_200 : 20_000).unref?.();
   timer = setInterval(tick, 60_000);
   timer.unref?.();

@@ -234,11 +234,46 @@ describe("update state", () => {
   test("settings are validated and persisted", async () => {
     const service = await import("../src/update/service");
     const saved = service.saveSettings({ intervalMinutes: 5 });
-    // Below the floor: clamped, not silently accepted.
-    expect(saved.intervalMinutes).toBe(30);
+    // Below the floor: clamped, not silently accepted. The floor is a day, because every check costs
+    // one of the 60 unauthenticated GitHub requests an IP gets per hour.
+    expect(saved.intervalMinutes).toBe(24 * 60);
+    expect(service.saveSettings({ intervalMinutes: 60 * 24 * 3 }).intervalMinutes).toBe(60 * 24 * 3);
     expect(service.saveSettings({ autoCheck: false }).autoCheck).toBe(false);
     expect(service.saveSettings({ autoCheck: true, includePrerelease: true }).includePrerelease).toBe(true);
     expect(service.saveSettings({ includePrerelease: false }).includePrerelease).toBe(false);
+  });
+
+  test("the watcher respects its interval instead of polling every minute", async () => {
+    /*
+     * Regression: the background watcher used to call GitHub every 60 seconds regardless of the
+     * "Check every" setting — 1440 requests a day against a 60-per-hour unauthenticated limit, which
+     * is what rate-limited operators' VPS IPs. These assertions pin the schedule, not the implementation.
+     */
+    const service = await import("../src/update/service");
+    const database = await import("../src/database");
+
+    service.saveSettings({ autoCheck: true, intervalMinutes: 24 * 60 });
+    database.run("UPDATE panel_update_settings SET last_checked_at = NULL WHERE id = 1");
+    // Nothing has ever been checked: due immediately.
+    expect(service.msUntilNextCheck()).toBeLessThanOrEqual(1);
+
+    const justChecked = new Date();
+    database.run("UPDATE panel_update_settings SET last_checked_at = ? WHERE id = 1", [justChecked.toISOString()]);
+    const wait = service.msUntilNextCheck();
+    // A full day minus a moment, never a minute.
+    expect(wait).toBeGreaterThan(23 * 60 * 60_000);
+    expect(wait).toBeLessThanOrEqual(24 * 60 * 60_000);
+
+    // Half a day later it is still not due.
+    expect(service.msUntilNextCheck(justChecked.getTime() + 12 * 60 * 60_000)).toBeGreaterThan(11 * 60 * 60_000);
+    // A moment past a full day it is due (the floor keeps it above zero until then).
+    expect(service.msUntilNextCheck(justChecked.getTime() + 24 * 60 * 60_000 + 60_000)).toBe(18_000);
+    expect(service.msUntilNextCheck(justChecked.getTime() + 30 * 60 * 60_000)).toBe(18_000);
+
+    // The snapshot exposes the schedule so the About page does not have to guess.
+    const snapshot = service.snapshot();
+    expect(snapshot.settings.intervalMinutes).toBe(24 * 60);
+    expect(snapshot.nextCheckAt).toBeTruthy();
   });
 
   test("a check failure is reported, not swallowed", async () => {

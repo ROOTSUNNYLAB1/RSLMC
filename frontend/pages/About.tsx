@@ -44,6 +44,8 @@ type About = {
     currentVersion: string; currentIsCalVer: boolean; latest: any; updateAvailable: boolean; dismissed: boolean;
     pendingRestartVersion: string | null; lastCheckedAt: string | null; lastCheckError: string | null;
     checking: boolean; installing: boolean; source: string; canManage: boolean;
+    nextCheckAt: string | null;
+    rateLimit: { limit: number | null; remaining: number | null; resetAt: string | null } | null;
     settings: { autoCheck: boolean; includePrerelease: boolean; intervalMinutes: number; repository: string };
     job: UpdateJob | null; history: UpdateJob[];
   };
@@ -499,23 +501,49 @@ export function AboutPage() {
               onChange={(value) => saveSettings({ includePrerelease: value })}
               label="Include pre-releases"
             />
-            <Field label="Check every" hint="The panel polls the public GitHub API. No account or token is used.">
+            <Field
+              label="Check every"
+              hint="Unauthenticated GitHub allows 60 requests per hour per IP, shared with anything else on this server. The panel needs one per check, so daily is plenty — press Check now when you want a fresh answer."
+            >
               <Select
                 value={String(data.update.settings.intervalMinutes)}
                 disabled={!canManage || savingSettings}
                 onChange={(event) => saveSettings({ intervalMinutes: Number(event.target.value) })}
               >
-                <option value="30">30 minutes</option>
-                <option value="60">1 hour</option>
-                <option value="180">3 hours</option>
-                <option value="360">6 hours</option>
-                <option value="720">12 hours</option>
-                <option value="1440">24 hours</option>
+                <option value="1440">24 hours (recommended)</option>
+                <option value="2880">2 days</option>
+                <option value="4320">3 days</option>
+                <option value="10080">7 days</option>
               </Select>
             </Field>
             <InfoList rows={[
               { key: "Source", value: <a className="link" href={`${data.repository.url}/releases`} target="_blank" rel="noreferrer">{data.update.settings.repository}</a> },
               { key: "Last check", value: data.update.lastCheckedAt ? formatDateTime(data.update.lastCheckedAt) : "never" },
+              {
+                key: "Next check",
+                value: data.update.settings.autoCheck
+                  ? (data.update.nextCheckAt ? formatDateTime(data.update.nextCheckAt) : "on the next tick")
+                  : "automatic checks off",
+              },
+              {
+                key: "GitHub quota",
+                /*
+                 * Unauthenticated GitHub gives the whole IP 60 requests an hour, shared with anything
+                 * else installed on this machine. Showing what is left is the only way an operator can
+                 * tell "the panel is asking too often" from "something else on my server is".
+                 */
+                value: (() => {
+                  const rl = data.update.rateLimit;
+                  if (!rl) return "not measured yet";
+                  const left = rl.remaining ?? null;
+                  const limit = rl.limit ?? null;
+                  const reset = rl.resetAt ? `resets ${formatDateTime(rl.resetAt)}` : "reset time unknown";
+                  if (left === 0) {
+                    return <span style={{ color: "var(--amber-text)" }}>0 of {limit ?? "?"} left · {reset} — a release cannot be checked until then</span>;
+                  }
+                  return `${left ?? "?"} of ${limit ?? "?"} left this hour · ${reset}`;
+                })(),
+              },
               { key: "Last error", value: data.update.lastCheckError ? <span style={{ color: "var(--amber-text)" }}>{data.update.lastCheckError}</span> : "none" },
             ]} />
           </div>

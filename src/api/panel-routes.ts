@@ -68,7 +68,12 @@ interface RepoCache {
 
 let repoCache: RepoCache = { info: null, error: null, releases: [], fetchedAt: 0 };
 let repoFetch: Promise<void> | null = null;
-const REPO_TTL_MS = 10 * 60_000;
+/*
+ * Repository metadata (stars, forks, latest releases) is decoration on the About page. Ten minutes was
+ * short enough that a curious operator could sit on the page and spend the whole hourly GitHub quota;
+ * six hours matches how often those numbers actually change.
+ */
+const REPO_TTL_MS = 6 * 60 * 60_000;
 
 async function refreshRepositoryInfo(force = false): Promise<void> {
   if (!force && Date.now() - repoCache.fetchedAt < REPO_TTL_MS) return;
@@ -188,7 +193,7 @@ export function aboutPayload(user: any) {
 const updateSettingsSchema = {
   autoCheck: v.boolean({ optional: true }),
   includePrerelease: v.boolean({ optional: true }),
-  intervalMinutes: v.number({ min: 30, max: 1440, optional: true }),
+  intervalMinutes: v.number({ min: 24 * 60, max: 30 * 24 * 60, optional: true }),
 };
 
 export function registerPanelRoutes(router: Router): void {
@@ -199,12 +204,18 @@ export function registerPanelRoutes(router: Router): void {
      * after that the cache is served immediately and refreshed in the background. GitHub being down
      * must never make About hang, hence the 4 s cap and the cached fallback.
      */
+    /*
+     * Only the *first* visit pays for a GitHub round-trip (two API calls) and only when the cache is
+     * cold. Afterwards the cached answer is served and refreshed in the background at most once per
+     * TTL — About used to refresh on every visit, which on a page operators reload while watching an
+     * update land burned the hourly quota for no benefit.
+     */
     if (!repoCache.info && !repoCache.error) {
       await Promise.race([
         refreshRepositoryInfo(),
         new Promise((resolve) => setTimeout(resolve, 4000)),
       ]);
-    } else {
+    } else if (!repoCache.error) {
       void refreshRepositoryInfo();
     }
     return json(aboutPayload(ctx.user));

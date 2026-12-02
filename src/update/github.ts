@@ -53,12 +53,48 @@ export interface RepositoryInfo {
 export class GitHubError extends Error {
   status: number;
   rateLimited: boolean;
-  constructor(message: string, status = 0, rateLimited = false) {
+  /** Unix seconds from `x-ratelimit-reset`, when GitHub told us. */
+  resetAt: number | null;
+  constructor(message: string, status = 0, rateLimited = false, resetAt: number | null = null) {
     super(message);
     this.name = "GitHubError";
     this.status = status;
     this.rateLimited = rateLimited;
+    this.resetAt = resetAt;
   }
+}
+
+/**
+ * The last quota figures GitHub reported, so the UI can say "42 of 60 left, resets in 12 minutes"
+ * instead of a vague failure. Unauthenticated GitHub allows 60 requests per hour per IP; the panel
+ * is configured to need one per day, so this is only ever interesting when something else on the
+ * same address is also calling GitHub.
+ */
+export interface RateLimitInfo {
+  limit: number | null;
+  remaining: number | null;
+  /** Unix seconds. */
+  resetAt: number | null;
+  observedAt: number;
+}
+
+let lastRateLimit: RateLimitInfo | null = null;
+
+export function rateLimitInfo(): RateLimitInfo | null {
+  return lastRateLimit;
+}
+
+function rememberRateLimit(headers: Headers): void {
+  const limit = Number(headers.get("x-ratelimit-limit") ?? NaN);
+  const remaining = Number(headers.get("x-ratelimit-remaining") ?? NaN);
+  const reset = Number(headers.get("x-ratelimit-reset") ?? NaN);
+  if (!Number.isFinite(limit) && !Number.isFinite(remaining) && !Number.isFinite(reset)) return;
+  lastRateLimit = {
+    limit: Number.isFinite(limit) ? limit : null,
+    remaining: Number.isFinite(remaining) ? remaining : null,
+    resetAt: Number.isFinite(reset) ? reset : null,
+    observedAt: Date.now(),
+  };
 }
 
 export function repositorySlug(): string {
@@ -91,17 +127,20 @@ async function request<T>(path: string, init: { etag?: string | null; timeoutMs?
     const reason = error instanceof Error ? error.message : String(error);
     throw new GitHubError(`Could not reach GitHub (${reason}). The panel keeps working; only the update check failed.`);
   }
+  rememberRateLimit(response.headers);
   if (response.status === 304) return { data: null as unknown as T, etag: init.etag ?? null, notModified: true };
   if (response.status === 403 || response.status === 429) {
     const remaining = response.headers.get("x-ratelimit-remaining");
-    const reset = Number(response.headers.get("x-ratelimit-reset") ?? 0) * 1000;
-    const when = reset > Date.now() ? ` Try again after ${new Date(reset).toISOString()}.` : "";
+    const resetSeconds = Number(response.headers.get("x-ratelimit-reset") ?? 0) || null;
+    const reset = (resetSeconds ?? 0) * 1000;
+    const when = reset > Date.now() ? ` Quota resets at ${new Date(reset).toISOString()}.` : "";
     throw new GitHubError(
       remaining === "0"
-        ? `GitHub's unauthenticated API limit is used up.${when}`
+        ? `GitHub's unauthenticated API limit (60 requests per hour, shared by every program on this IP) is used up.${when} The panel needs one request per day, so something else on this server is using the quota.`
         : "GitHub refused the update check (HTTP 403).",
       403,
       true,
+      resetSeconds,
     );
   }
   if (response.status === 404) {
