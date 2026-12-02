@@ -135,7 +135,6 @@ export function NodesPage() {
   const toast = useToast();
   const { can } = useSession();
   const [nodes, setNodes] = useState<any[] | null>(null);
-  const [self, setSelf] = useState<any | null>(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", domain: "", location: "", description: "" });
   /*
@@ -156,18 +155,13 @@ export function NodesPage() {
   const [verifying, setVerifying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testingId, setTestingId] = useState<number | null>(null);
-  const [keyNode, setKeyNode] = useState<any | null>(null);
-  const [keyValue, setKeyValue] = useState("");
-  const [deleteNode, setDeleteNode] = useState<any | null>(null);
+    const [deleteNode, setDeleteNode] = useState<any | null>(null);
   const [tunnelNode, setTunnelNode] = useState<any | null>(null);
   const [addressNode, setAddressNode] = useState<any | null>(null);
   const [addressForm, setAddressForm] = useState({ scheme: "https", fqdn: "", port: "443" });
 
   const load = () =>
-    Promise.all([
-      api.get<{ data: any[] }>("/api/nodes").then((result) => setNodes(result.data)).catch(() => setNodes([])),
-      api.get<{ self: any }>("/api/nodes/self").then((result) => setSelf(result.self)).catch(() => setSelf(null)),
-    ]);
+    api.get<{ data: any[] }>("/api/nodes").then((result) => setNodes(result.data)).catch(() => setNodes([]));
 
   useEffect(() => {
     void load();
@@ -265,7 +259,6 @@ export function NodesPage() {
                       >
                         Address
                       </Button>
-                      <Button size="sm" icon={<KeyRound size={12} />} onClick={() => { setKeyNode(node); setKeyValue(""); }}>Key</Button>
                       <Button size="sm" variant="danger" icon={<Trash2 size={12} />} onClick={() => setDeleteNode(node)}>Delete</Button>
                     </>
                   ) : null}
@@ -354,74 +347,6 @@ export function NodesPage() {
               </p>
             </Card>
           ) : null}
-
-          {/* -------------------------- This panel as a node -------------------------- */}
-          {/*
-            This card used to ask for an "agent key" to be pasted by hand. That flow is gone: a node is
-            now enrolled by one command, and the key is written by the installer on that machine. What is
-            left here is the only thing an operator still needs — is this machine a node, and if not,
-            the command that makes it one.
-          */}
-          <Card
-            title="This panel as a node"
-            icon={<KeyRound size={12} />}
-            actions={
-              <Pill tone={self?.enabled ? "green" : self?.agentMode ? "amber" : "neutral"} dot>
-                {self?.enabled ? "agent, enrolled" : self?.agentMode ? "agent, not enrolled" : "controller only"}
-              </Pill>
-            }
-          >
-            {!self ? <Loading label="Reading node state…" /> : self.enabled ? (
-              <div className="stack">
-                <InfoList rows={[
-                  { key: "Role", value: "Node of a controller panel" },
-                  { key: "Controller", value: self.controllerLabel ?? "a controller panel" },
-                  { key: "Key fingerprint", value: <span className="mono text-xs">{self.fingerprint}</span> },
-                  { key: "Agent edge", value: self.edge?.running ? `listening on port ${self.edge.port}` : "not listening" },
-                  { key: "Requests accepted", value: String(self.requestsAccepted) },
-                  { key: "This panel", value: `RSLMC ${self.panelVersion} · ${self.mode} · port ${self.port}` },
-                ]} />
-                <p className="text-sm faint" style={{ margin: 0, lineHeight: 1.6 }}>
-                  The key was written by the installer at <span className="mono">/etc/rslmc-agent/panel.env</span> (mode 600).
-                  There is nothing to paste, and the key is never shown — only this fingerprint.
-                </p>
-                {can("node.manage") ? (
-                  <Button
-                    variant="danger"
-                    icon={<Trash2 size={13} />}
-                    onClick={async () => {
-                      try {
-                        await api.delete("/api/nodes/self/key");
-                        toast.success("Disconnected", "This panel no longer accepts requests from that controller.");
-                        await load();
-                      } catch (error) { toast.fromError(error, "Could not disconnect"); }
-                    }}
-                  >
-                    Disconnect from controller
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <div className="stack">
-                <p className="text-sm faint" style={{ margin: 0, lineHeight: 1.6 }}>
-                  This machine is not a node. You do not set that up here — you set it up from the <strong>controller</strong>:
-                  open that panel's Nodes page, press <strong>New node</strong>, enter a name and this machine's domain, and run
-                  the command it gives you on this machine. That command installs the agent, writes its key and opens port 5501.
-                </p>
-                <InfoList rows={[
-                  { key: "Panel on this machine", value: `port ${self.port} (private)` },
-                  { key: "Agent edge", value: self.edge?.running ? `port ${self.edge.port}` : "not running — this is not a node" },
-                  { key: "Published port", value: "5501, once enrolled" },
-                ]} />
-                {self.agentMode ? (
-                  <Banner tone="warning" title="Installed as an agent, but the key was not adopted">
-                    The installer ran with agent flags but this panel found no usable key in its environment.
-                    Check <span className="mono">RSLMC_AGENT_SECRET</span> in its env file and restart the service.
-                  </Banner>
-                ) : null}
-              </div>
-            )}
-          </Card>
 
           {localNode ? (
             <Banner tone="info" title="How a second machine is added">
@@ -554,40 +479,6 @@ export function NodesPage() {
             </div>
           </div>
         )}
-      </Modal>
-
-      {/* ---------------------------------- Key ----------------------------------- */}
-      <Modal
-        open={Boolean(keyNode)}
-        onClose={() => setKeyNode(null)}
-        title={`Agent key — ${keyNode?.name ?? ""}`}
-        footer={<>
-          <Button onClick={() => setKeyNode(null)}>Cancel</Button>
-          <Button
-            variant="primary"
-            disabled={keyValue.trim().length < 24}
-            onClick={async () => {
-              try {
-                const result = await api.post<{ ok: boolean; message: string }>(`/api/nodes/${keyNode.id}/key`, { key: keyValue.trim() });
-                if (result.ok) toast.success("Key accepted", result.message);
-                else toast.error("Key saved, node still unreachable", result.message);
-                setKeyNode(null);
-                setKeyValue("");
-                await load();
-              } catch (error) { toast.fromError(error, "Could not save the key"); }
-            }}
-          >
-            Save and test
-          </Button>
-        </>}
-      >
-        <div className="stack">
-          <p className="text-sm faint" style={{ margin: 0, lineHeight: 1.6 }}>
-            Paste the agent key from the node's own Nodes page. Keys are only ever shown on the node, so this is the only way to
-            pair the two panels again after a reinstall or a key rotation.
-          </p>
-          <Field label="Agent key" required><Input value={keyValue} onChange={(event) => setKeyValue(event.target.value)} /></Field>
-        </div>
       </Modal>
 
       <ConfirmDialog
