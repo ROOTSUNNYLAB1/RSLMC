@@ -630,9 +630,11 @@ function AppStartupPage({ server }: { server: ServerSummary }) {
             <div className="info-row">
               <span className="k">Runs as</span>
               <span className="v">
-                {app.isolated
-                  ? <><span className="runtime-chip">{app.serviceUser}</span> <span className="faint text-xs">password-protected · no sudo</span></>
-                  : <span className="faint text-xs">panel account — user switching is unavailable on this host</span>}
+                {server.runtime === "docker"
+                  ? <><span className="runtime-chip docker">Docker</span> <span className="faint text-xs">own filesystem and process namespace</span></>
+                  : app.isolated
+                    ? <><span className="runtime-chip">{app.serviceUser}</span> <span className="faint text-xs">password-protected · no sudo</span></>
+                    : <span className="faint text-xs">panel account — user switching is unavailable on this host</span>}
               </span>
             </div>
             <div className="info-row"><span className="k">Process status</span><span className="v">{server.status}{detail?.runtime?.pid ? ` · PID ${detail.runtime.pid}` : ""}</span></div>
@@ -670,7 +672,10 @@ function AppStartupPage({ server }: { server: ServerSummary }) {
               <div className="code-block" style={{ whiteSpace: "pre-wrap" }}>{manager}</div>
               <p style={{ margin: 0 }} className="faint text-xs">
                 The console writes to your program's stdin — it is not a shell, so pip/npm commands are not
-                typed there. This button runs the command above as <span className="mono">{app.isolated ? app.serviceUser : "the panel account"}</span>
+                typed there. This button runs the command above as{" "}
+                <span className="mono">
+                  {server.runtime === "docker" ? "the container's user" : app.isolated ? app.serviceUser : "the panel account"}
+                </span>
                 {" "}and streams the output to the console.
               </p>
               <div className="row">

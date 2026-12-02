@@ -344,17 +344,51 @@ export function ServerOverviewPage({ serverId }: { serverId: number }) {
         {/*
           * A Python/Node server has no player count. Showing "0 / 20" next to it would be a metric for a
           * game this server is not running, so the card reports the thing that actually matters instead.
+          *
+          * The card answers "if this program is compromised, what can it touch?" — it used to answer
+          * "panel user / user switching unavailable", which names an implementation detail and tells an
+          * operator nothing they can act on.
           */}
-        {server.app ? (
-          <StatCard
-            label="Isolation" icon={<ShieldCheck size={12} />} accent={server.app.isolated ? "var(--green)" : "var(--amber)"}
-            value={server.app.isolated ? "non-root" : "panel user"} unit=""
-            meta={<span>{server.app.isolated ? server.app.serviceUser ?? "service account" : "user switching unavailable"}</span>}
-            hintTitle={server.app.isolated
-              ? `This process runs as ${server.app.serviceUser}: the kernel switched to that account at spawn, and it has no sudo.`
-              : "The panel cannot switch users on this host, so the process runs as the panel's account. Use the Docker runtime for real isolation."}
-          />
-        ) : (
+        {server.app ? (() => {
+          const docker = server.runtime === "docker";
+          /*
+           * Three real states, each with a consequence rather than a mechanism:
+           *   docker  — the container is the boundary, regardless of which account the panel runs as
+           *   isolated — the kernel switched to a dedicated, password-protected, sudo-less account
+           *   neither  — it runs as the panel account, which can read this panel's database and keys
+           */
+          const level = docker ? "container" : server.app!.isolated ? "account" : "shared";
+          const copy = {
+            container: {
+              value: "Container",
+              meta: "own namespace",
+              accent: "var(--green)",
+              hint: `${server.app!.name} runs in ${server.dockerImage ?? "a Docker container"}: its own filesystem view, process table and network namespace. Even a full compromise stays inside the container.`,
+            },
+            account: {
+              value: "Own account",
+              meta: server.app!.serviceUser ?? "service account",
+              accent: "var(--green)",
+              hint: `The kernel switches to ${server.app!.serviceUser} at spawn (no password, no sudo). A compromise of this program cannot rewrite the panel's database or its keys, though it can still read the host's other files that account can read.`,
+            },
+            shared: {
+              value: "Panel account",
+              meta: "no boundary",
+              accent: "var(--amber)",
+              hint: "This program runs as the same account as the panel itself, so a compromise could read the panel's database and secrets. That happens when the panel is not running as root on Linux (user switching is unavailable) or when Docker is not installed. Fix: run the panel as root on Linux, or recreate this server with the Docker runtime.",
+            },
+          }[level];
+          return (
+            <StatCard
+              label={level === "shared" ? "Isolation — none" : "Isolation"}
+              icon={<ShieldCheck size={12} />}
+              accent={copy.accent}
+              value={copy.value} unit=""
+              meta={<span>{copy.meta}</span>}
+              hintTitle={copy.hint}
+            />
+          );
+        })() : (
           <StatCard
             label="Players" icon={<Users2 size={12} />} accent="var(--green)"
             value={metrics?.players ?? server.playersOnline} unit={`/ ${server.maxPlayers}`}
