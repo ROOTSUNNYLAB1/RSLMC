@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  ArrowLeft, ArrowRight, Check, CircleAlert, DatabaseBackup, Eye, EyeOff, KeyRound, Lock, LogIn,
+  ArrowLeft, ArrowRight, Boxes, Check, CircleAlert, DatabaseBackup, Eye, EyeOff, KeyRound, Lock, LogIn,
   Mail, Server, ShieldAlert, ShieldCheck, Terminal, User, UserPlus,
 } from "lucide-react";
 import { Button, Field, Input, Pill } from "../components/ui";
@@ -33,26 +33,26 @@ function BrandMark() {
   );
 }
 
-const HERO_FEATURES: { icon: ReactNode; title: string; body: string }[] = [
+const HERO_FEATURES = [
   {
-    icon: <Server size={14} />,
+    icon: <Boxes size={15} />,
     title: "Every server flavour",
-    body: "Vanilla, Paper, Purpur, Fabric, Forge, NeoForge, Quilt, Velocity and BungeeCord — real jars, real checksums, Java 8–25 fetched on demand.",
+    body: "Vanilla, Paper, Purpur, Fabric, Forge, NeoForge, Quilt, Velocity, BungeeCord — real jars, verified.",
   },
   {
-    icon: <Terminal size={14} />,
+    icon: <Terminal size={15} />,
     title: "Live console",
-    body: "A WebSocket console that streams actual process output with ANSI colours, plus typed command history.",
+    body: "Actual process output over a WebSocket, with ANSI colour and typed command history.",
   },
   {
-    icon: <DatabaseBackup size={14} />,
+    icon: <DatabaseBackup size={15} />,
     title: "Backups and worlds",
-    body: "tar.gz snapshots with restore, world switching, and a player inspector that edits the saved NBT directly.",
+    body: "Snapshot, restore, switch worlds, and edit players straight from the saved NBT.",
   },
   {
-    icon: <ShieldCheck size={14} />,
+    icon: <ShieldCheck size={15} />,
     title: "Access control on the server",
-    body: "Roles and permissions are enforced by the API on every request — not hidden buttons in the browser.",
+    body: "Roles and permissions checked by the API on every request — not hidden buttons.",
   },
 ];
 
@@ -62,49 +62,51 @@ function AuthLayout({ setup, children }: { setup: SetupInfo | null; children: Re
     <div className="auth-shell">
       <div className="auth-frame">
         <aside className="auth-hero">
-          <div className="auth-hero-top">
-            <BrandMark />
-            <div className="auth-hero-brand">
-              <strong>RSLMC</strong>
-              <span>Minecraft Server Panel</span>
+          <div className="auth-hero-inner">
+            <div className="auth-hero-top">
+              <BrandMark />
+              <div className="auth-hero-brand">
+                <strong>RSLMC</strong>
+                <span>Minecraft Server Panel</span>
+              </div>
             </div>
-          </div>
 
-          <div className="auth-hero-body">
-            <h2>
-              Your worlds,
-              <br />
-              one control room.
-            </h2>
-            <p>
-              Start, watch and back up Minecraft servers without touching a terminal — while everything
-              running behind the panel stays a real process you can inspect.
-            </p>
+            <div className="auth-hero-body">
+              <h2>
+                Your worlds,
+                <br />
+                one control room.
+              </h2>
+              <p>
+                Start, watch and back up Minecraft servers without touching a terminal — while everything
+                behind the panel stays a real process you can inspect.
+              </p>
 
-            <ul className="auth-hero-list">
-              {HERO_FEATURES.map((feature) => (
-                <li key={feature.title}>
-                  <span className="auth-hero-icon" aria-hidden>{feature.icon}</span>
-                  <div>
-                    <b>{feature.title}</b>
-                    <span>{feature.body}</span>
-                  </div>
-                </li>
+              <ul className="auth-hero-list">
+                {HERO_FEATURES.map((feature) => (
+                  <li key={feature.title}>
+                    <span className="auth-hero-icon" aria-hidden>{feature.icon}</span>
+                    <div>
+                      <b>{feature.title}</b>
+                      <span>{feature.body}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="auth-hero-foot">
+              {setup?.version ? <span className="mono">v{setup.version}</span> : <span className="mono faint">RSLMC</span>}
+              <span className="auth-hero-dot" aria-hidden />
+              <span>Production panel</span>
+              {warnings.map((check) => (
+                <span key={check.id} className="auth-hero-dot-group" title={check.detail}>
+                  <span className="auth-hero-dot" aria-hidden />
+                  {/* "Development mode" is the normal state on a local install; anything else is a real warning. */}
+                  <Pill tone={check.id === "mode" ? "neutral" : "amber"}>{check.label}</Pill>
+                </span>
               ))}
-            </ul>
-          </div>
-
-          <div className="auth-hero-foot">
-            {setup?.version ? <span className="mono">v{setup.version}</span> : <span className="mono faint">RSLMC</span>}
-            <span className="auth-hero-dot" aria-hidden />
-            <span>Production panel</span>
-            {warnings.map((check) => (
-              <span key={check.id} className="auth-hero-dot-group" title={check.detail}>
-                <span className="auth-hero-dot" aria-hidden />
-                {/* "Development mode" is the normal state on a local install; anything else is a real warning. */}
-                <Pill tone={check.id === "mode" ? "neutral" : "amber"}>{check.label}</Pill>
-              </span>
-            ))}
+            </div>
           </div>
         </aside>
 
