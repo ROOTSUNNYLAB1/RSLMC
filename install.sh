@@ -1645,7 +1645,7 @@ if [[ $AGENT_MODE -eq 1 ]]; then
     sleep 0.5
   done
   if [[ $edge_ok -eq 1 ]]; then
-    ok "Agent edge answering on port ${AGENT_PORT} (/health, /api/agent/* only)"
+    ok "Agent edge answering on port ${AGENT_PORT} (/health + authenticated /api/*)"
   else
     err "The agent edge did not answer on port ${AGENT_PORT}."
     say "Check that the port is free: ss -ltnp | grep ${AGENT_PORT}"
@@ -1693,7 +1693,7 @@ if [[ $AGENT_MODE -eq 1 ]]; then
   printf '\n'
   printf '  %sAgent ready%s\n\n' "$C_BOLD$C_GREEN" "$C_RESET"
   row "Panel (this machine only)" "http://127.0.0.1:${BIND_PORT}"
-  row "Agent edge (publish this)" "port ${AGENT_PORT} — /health and /api/agent/* only"
+  row "Agent edge (publish this)" "port ${AGENT_PORT} — /health and the authenticated API"
   row "Controller" "${OPT_PANEL_URL}"
   row "Code" "${INSTALL_PATH}"
   row "Data" "${DATA_DIR}"
@@ -1703,7 +1703,7 @@ if [[ $AGENT_MODE -eq 1 ]]; then
   say "    Service          HTTP  →  127.0.0.1:${AGENT_PORT}"
   say ""
   say "The panel itself now listens on 127.0.0.1 only — nothing but the agent edge is published, and"
-  say "the edge refuses every path except /api/agent/* without this machine's key."
+  say "the edge serves the API only, and refuses every /api path without this machine's key."
   say ""
   dim "Control it with: rslmc {status|restart|logs}"
   dim "Remove it later: rslmc stop, then delete ${INSTALL_PATH} and ${DATA_DIR} when you no longer need it."

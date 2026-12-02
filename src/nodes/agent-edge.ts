@@ -9,14 +9,19 @@ import { getSetting } from "../database";
  * surface, and it exists for one reason: the panel's own port should not be the thing you publish.
  * Publishing the panel means publishing a login page, a file manager, a terminal and every admin route to
  * the internet — even when a Cloudflare Tunnel, an IP allow-list and TLS are all correct, one mistake in
- * front of it exposes all of that. Publishing 5501 exposes one path family (`/api/agent/*`), which is
- * useless without the node key and answers 404 to everything else.
+ * front of it exposes all of that. Publishing 5501 exposes the API and nothing else: every `/api/*` path
+ * needs this node's key, the UI is not served at all, and anything that is not `/api/...` is a 404.
+ *
+ * The whole API, not just `/api/agent/*`: a controller forwards ordinary per-server requests (console,
+ * files, properties, power, backups) to the node's own routes, and if the edge only carried the agent
+ * surface those would answer 404 on every node — a panel that looks connected and does nothing.
  *
  * What it does, in order, per request:
  *   1. `GET /health` → public, no secrets, so a tunnel and an uptime check can prove the edge is alive.
- *   2. Everything else must carry `Authorization: Bearer rslmc_agent_…` and that key must be the one
+ *   2. Every `/api/*` path must carry `Authorization: Bearer rslmc_agent_…` and that key must be the one
  *      this node enrolled with (HMAC-compared, constant time). Anything else is 404, not 403: a random
- *      scanner gets no confirmation that this is an RSLMC agent.
+ *      scanner gets no confirmation that this is an RSLMC agent, and `/api/auth/login` is not reachable
+ *      without the key, so the published surface cannot be brute-forced through.
  *   3. The request is re-issued on loopback against the panel's own API with the same key, so the normal
  *      agent authorisation path runs — this listener never becomes a second, weaker door.
  *
@@ -80,7 +85,12 @@ export function startAgentEdge(options: AgentEdgeOptions = {}): AgentEdgeServer 
             ok: true,
           });
         }
-        if (!url.pathname.startsWith("/api/agent")) {
+        /*
+         * API only. The panel's HTML, its JS bundle and its login form are never served through the
+         * edge — a node that is reachable from the internet should answer requests from its controller,
+         * not present a second copy of the UI to whoever finds the hostname.
+         */
+        if (!url.pathname.startsWith("/api/")) {
           return new Response("Not found", { status: 404 });
         }
         const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();

@@ -1229,13 +1229,13 @@ listener, started only on an enrolled machine, that exposes exactly two things:
 
 | Path | Answer |
 | --- | --- |
-| `GET /health` | `{"service":"rslmc-agent","ok":true}` — no version, no hostname, no key |
-| `/api/agent/*` with `Authorization: Bearer rslmc_agent_…` | the node's own agent surface, re-issued on loopback |
-| anything else, or without the key | `404` — a scanner learns nothing |
+| `GET /health` | `{"service":"rslmc-agent","version":"…","ok":true}` — no hostname, no key |
+| any `/api/*` with `Authorization: Bearer rslmc_agent_…` | the node's own API, re-issued on loopback (console, files, power, backups — everything a controller forwards) |
+| any `/api/*` without the key, and everything that is not `/api/*` | `404` — no login form, no bundle, nothing for a scanner |
 
 That is the whole point of the split: publishing a panel means publishing a login page, a file manager,
-a console and every admin route. Publishing 5501 publishes one API family that is useless without this
-node's key. TLS is the tunnel's job (Cloudflare terminates it); the panel dials `http://…:5501`.
+a console and every admin route. Publishing 5501 publishes the API — useless without this node's key — and
+nothing else: not the UI, not the login page. TLS is the tunnel's job (Cloudflare terminates it); the panel dials `http://…:5501`.
 
 ### Operations
 

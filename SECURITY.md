@@ -531,9 +531,10 @@ network of, and that command contains a secret. Everything below follows from th
   The panel stores only its HMAC (`node.agent_key_hash`); `nodeSelfState()` returns a 12-character
   fingerprint. Rotating it is a reinstall with a fresh command.
 * **Port 5501 is not the panel.** It is a separate listener that *only* exists on an enrolled machine
-  and answers exactly: `GET /health` (service name + ok, nothing else) and `/api/agent/*` with a valid
+  and answers exactly: `GET /health` (no hostname, no key) and `/api/*` with a valid
   `Authorization: Bearer rslmc_agent_…`. Every other path — including `/`, `/api/auth/login`, and any
-  `/api/agent/*` without the key — is a **404**, so a scanner learns nothing about the host. It
+  `/api/*` without the key — is a **404**, so a scanner learns nothing about the host and cannot even
+  reach a login form to brute-force. It
   re-issues authenticated requests on loopback, so there is still exactly one place that decides what a
   controller may do: the panel's own `isAgentKey()` check.
 * **Why not publish the panel on 443 instead?** Because that publishes a login page, a file manager, a
