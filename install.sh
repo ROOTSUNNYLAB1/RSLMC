@@ -87,6 +87,11 @@ section() {
   printf '\n  %s[%d/%d]%s %s%s%s\n' "$C_GREEN" "$STEP_NO" "$STEP_TOTAL" "$C_RESET" "$C_BOLD" "$*" "$C_RESET"
 }
 
+# A labelled block that is not one of the numbered steps (used by the agent tail of step 14).
+step_note() {
+  printf '\n  %s%s%s\n' "$C_BOLD" "$*" "$C_RESET"
+}
+
 # Runs a command behind a spinner and keeps its output for the failure case.
 spin() {
   local message="$1"; shift
@@ -272,7 +277,8 @@ confirm() {  # confirm <question> <default y|n>
 }
 
 require_tty_or_yes() {
-  if [[ $INTERACTIVE -eq 0 && $OPT_YES -eq 0 ]]; then
+  # Agent mode takes every default and never asks anything, so it does not need a terminal.
+  if [[ $INTERACTIVE -eq 0 && $OPT_YES -eq 0 && "${OPT_AGENT:-0}" -eq 0 ]]; then
     err "This installer asks questions but there is no terminal here to ask them on."
     say "Run it with --unattended (accept every default) or pass --version/--path/--port."
     exit 2
@@ -1608,30 +1614,24 @@ else
 fi
 
 
-# ── 8b. confirm the enrolment, then publish the edge ───────────────────────
-# The controller minted this node's key before it printed the command, so there is nothing to exchange:
-# the machine checks the token against the panel it was just installed from (loopback), adopts the key
-# from its 0600 env file at boot, and opens port 5501. What the operator gets is a machine that answers
-# its controller, and a token that is now spent.
+# ── 8b. enrol with the controller, then publish the edge ──────────────────
+#
+# Where the token is checked matters. The token lives in the *controller's* database — this machine's
+# panel has never seen it — so asking this panel to confirm it (which an earlier build of this section
+# did) could never succeed, and it aborted a perfectly good install at step 14 on the operator's box.
+# The controller reports reachability itself, and it is the authority on whether a token is still valid:
+#
+#   1. the key from the command is written to the env file (done above) and adopted at boot,
+#   2. the edge on 5501 opens — checked locally, because that is this machine's own work,
+#   3. the controller is asked, over the network, whether it can reach this node yet. If it cannot
+#      (DNS not pointed yet, tunnel not configured), the install still SUCCEEDS and the panel shows the
+#      exact reason plus a "Check if it is up" button. A network condition outside this machine must
+#      never be reported as a failed install.
 if [[ $AGENT_MODE -eq 1 ]]; then
-  section "Confirming the enrolment"
-  CLAIM_BODY="$(printf '{"token":"%s"}' "$OPT_TOKEN")"
-  CLAIM_RESPONSE="$(curl -s -m 20 -X POST -H 'content-type: application/json' --data "$CLAIM_BODY" \
-    "http://127.0.0.1:${BIND_PORT}/api/nodes/enroll/confirm" 2>/dev/null || true)"
-  CLAIM_OK="$(printf '%s' "$CLAIM_RESPONSE" | grep -o '"ok":true' | head -n1)"
-  LOOPBACK_OK="$(printf '%s' "$CLAIM_RESPONSE" | grep -o '"loopback":false' | head -n1)"
-  if [[ -n "$LOOPBACK_OK" ]]; then
-    err "The panel refused the enrolment because the request did not come from this machine."
-  elif [[ -z "$CLAIM_OK" ]]; then
-    err "The panel on this machine did not accept the enrolment token."
-    printf '  %s%s%s\n' "$C_GREY" "$(printf '%s' "$CLAIM_RESPONSE" | head -c 300)" "$C_RESET"
-    say "The panel installed here is not the one that printed this command, or the token has already"
-    say "been used. Press 'New command' for that node in the controller and run the new one."
-  else
-    NODE_LABEL="$(printf '%s' "$CLAIM_RESPONSE" | sed -n 's/.*"controller":"\([^"]*\)".*/\1/p' | head -n1)"
-    NODE_ID="$(printf '%s' "$CLAIM_RESPONSE" | sed -n 's/.*"nodeId":\([0-9]*\).*/\1/p' | head -n1)"
-    ok "Enrolment confirmed${NODE_LABEL:+ for node \"${NODE_LABEL}\"}${NODE_ID:+ (#${NODE_ID})}"
-  fi
+  # Not a numbered step: it is the tail of step 14 (starting the service) and must never look like a
+  # 15th of 14 — which is exactly how it read in the operator's log.
+  step_note "Enrolling with the controller"
+  ok "Agent key written to ${ENV_FILE} (mode 600) — it is adopted when the panel starts"
 
   # The key is adopted at boot from the env file, so the edge only appears after one restart.
   if [[ $USE_SYSTEMD -eq 1 ]]; then
@@ -1647,9 +1647,25 @@ if [[ $AGENT_MODE -eq 1 ]]; then
   if [[ $edge_ok -eq 1 ]]; then
     ok "Agent edge answering on port ${AGENT_PORT} (/health + authenticated /api/*)"
   else
+    # This one IS this machine's fault: the listener is local, so a failure here is real and fatal to
+    # the enrolment (the controller can never reach a port that is not bound).
     err "The agent edge did not answer on port ${AGENT_PORT}."
-    say "Check that the port is free: ss -ltnp | grep ${AGENT_PORT}"
-    say "The panel log says why: rslmc logs"
+    say "The panel is installed and running on 127.0.0.1:${BIND_PORT}; only the edge failed to start."
+    say "Check the port: ss -ltnp | grep ${AGENT_PORT}   ·   then look at: rslmc logs"
+    say "If something else owns ${AGENT_PORT}, re-run with --agent-port <free port> (and use that port in Cloudflare)."
+    exit 1
+  fi
+
+  # Does the controller see us? A no here is information, not a failure.
+  CONTROLLER_REACH="$(curl -s -m 8 "${OPT_PANEL_URL%/}/api/agent/ping" 2>/dev/null || true)"
+  # Any RSLMC panel answers /api/agent/ping with {"ok":true,"product":"RSLMC","panel":true}.
+  if printf '%s' "$CONTROLLER_REACH" | grep -q '"product":"RSLMC"'; then
+    ok "Controller ${OPT_PANEL_URL} answers"
+  else
+    warn "This machine cannot reach the controller yet (${OPT_PANEL_URL%/}/api/agent/ping did not answer)."
+    say "The agent does not call the controller — the controller calls the agent — so this is not fatal."
+    say "It usually means the tunnel or DNS for that URL is not in place yet. When it is, press"
+    say "'Check if it is up' on the controller's Nodes page."
   fi
 fi
 

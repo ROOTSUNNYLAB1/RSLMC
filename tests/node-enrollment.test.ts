@@ -153,4 +153,27 @@ describe("the node side of a claim", () => {
     expect(enrollment.isLoopback("203.0.113.9")).toBe(false);
     expect(enrollment.isLoopback(null)).toBe(false);
   });
+  test("a token stays usable until the node actually answers", () => {
+    /*
+     * The regression that broke a real install at step 14. The token used to be consumed when the
+     * command was printed, so an installer that ran later (or on a machine that was re-installed) was
+     * told "already been used" for a token that had never enrolled anything. A permit is spent by the
+     * first successful handshake — the event that proves it was used — and not before.
+     */
+    const nodeId = makeNode("Retry");
+    const { token } = enrollment.createEnrollment(nodeId, 30);
+    expect(enrollment.inspectEnrollment(token).problem).toBeNull();
+    expect(enrollment.enrollmentState(nodeId).pending).toBe(true);
+
+    // The node comes online: that is what spends it.
+    expect(enrollment.consumeEnrollmentForNode(nodeId, "test handshake")).toBe(true);
+    expect(enrollment.inspectEnrollment(token).problem).toBe("already_claimed");
+    expect(enrollment.enrollmentState(nodeId).pending).toBe(false);
+
+    // Idempotent: a second handshake is not an error and does not move the timestamp on.
+    const first = db.queryOne<{ claimed_at: string }>("SELECT claimed_at FROM node_enrolment WHERE node_id = ?", [nodeId])!.claimed_at;
+    expect(enrollment.consumeEnrollmentForNode(nodeId, "second handshake")).toBe(false);
+    expect(db.queryOne<{ claimed_at: string }>("SELECT claimed_at FROM node_enrolment WHERE node_id = ?", [nodeId])!.claimed_at).toBe(first);
+    expect(db.queryOne<{ enrolled_at: string | null }>("SELECT enrolled_at FROM nodes WHERE id = ?", [nodeId])!.enrolled_at).toBeTruthy();
+  });
 });

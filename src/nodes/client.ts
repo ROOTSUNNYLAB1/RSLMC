@@ -173,6 +173,18 @@ export async function probeNode(node: NodeRow): Promise<HandshakeResult> {
   }
   const payload = response.body as any;
   const version = payload?.panel?.version ?? null;
+  /*
+   * First successful handshake = the enrolment actually happened.
+   *
+   * The token used to be consumed at "New command" time, which meant a command printed once and run ten
+   * minutes later on a re-installed machine was reported as "already used" even though nothing had ever
+   * enrolled. Now the controller marks the token spent when, and only when, the node it names answers —
+   * so "New command" does not punish a retry, and a completed enrolment still makes the command useless.
+   */
+  try {
+    const { consumeEnrollmentForNode } = await import("./enrollment");
+    consumeEnrollmentForNode(node.id, `${version ?? "unknown"} via handshake`);
+  } catch { /* bookkeeping must never turn a healthy handshake into an error */ }
   run(
     `UPDATE nodes SET last_heartbeat_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
        last_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), last_status = 'online', last_error = NULL,

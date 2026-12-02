@@ -159,6 +159,26 @@ export function agentKeyForClaim(existing: string | null): string {
   return `rslmc_agent_${randomBytes(32).toString("base64url")}`;
 }
 
+/**
+ * Mark this node's live token as used, because the node it names has just answered.
+ *
+ * Called from the handshake, not from "New command": a token is a permit to *become* a node, and the
+ * event that proves it was spent is the node coming online. Keeping it live until then is what makes a
+ * retry (or a re-install) work instead of reporting "already been used" for a token that never enrolled
+ * anything.
+ */
+export function consumeEnrollmentForNode(nodeId: number, note: string | null): boolean {
+  const now = new Date().toISOString();
+  const result = run(
+    "UPDATE node_enrolment SET claimed_at = ?, claimed_version = COALESCE(claimed_version, ?) WHERE node_id = ? AND claimed_at IS NULL",
+    [now, note, nodeId],
+  );
+  if (result.changes > 0) {
+    run("UPDATE nodes SET enrolled_at = COALESCE(enrolled_at, ?) WHERE id = ?", [now, nodeId]);
+  }
+  return result.changes > 0;
+}
+
 /** Records a rejected claim so a wrong or replayed token is visible in the node's own history. */
 export function noteFailedClaim(token: string): void {
   const candidate = token.trim();
