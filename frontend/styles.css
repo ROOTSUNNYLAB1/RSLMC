@@ -1015,7 +1015,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 }
 .auth-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 460px;
   margin: 0 auto;
   background: transparent;
   border: 0;
@@ -1024,16 +1024,45 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   box-shadow: none;
   animation: rslm-fade var(--t-mid) var(--ease) both;
 }
+/*
+ * The sign-in form is the one place where the panel's compact control scale is wrong.
+ *
+ * Everywhere else the operator is scanning tables, so 32px fields and 12.5px text are right. Here
+ * there are two fields and one button, on a page that is mostly empty — at that scale the form reads
+ * like a footnote in the middle of the screen. These controls are sized to be the subject of the page:
+ * 48px fields, 17px input text, a 52px primary button.
+ */
 .auth-card-head h1 {
   margin: 0;
-  font-size: clamp(21px, 0.5vw + 14px, 25px);
+  font-size: clamp(28px, 1.1vw + 18px, 34px);
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.022em;
   color: var(--text-strong);
+  line-height: 1.15;
 }
-.auth-card-head p { margin: 8px 0 0; font-size: 13px; line-height: 1.65; color: var(--text-dim); }
-.auth-form { display: flex; flex-direction: column; gap: clamp(11px, 1.7vh, 15px); margin-top: clamp(16px, 2.6vh, 24px); }
-.auth-submit { height: 38px; margin-top: 4px; }
+.auth-card-head p { margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: var(--text-dim); }
+.auth-form { display: flex; flex-direction: column; gap: clamp(16px, 2.2vh, 22px); margin-top: clamp(24px, 3.4vh, 34px); }
+
+/* Field label + control, scaled up together. */
+.auth-form .field-label { font-size: 13.5px; font-weight: 500; letter-spacing: 0.01em; }
+.auth-form .field-hint { font-size: 12.5px; }
+.auth-form .input {
+  height: 48px;
+  font-size: 16px;
+  line-height: 24px;
+  padding: 0 14px;
+  border-radius: 9px;
+}
+.auth-form .input-icon .input { padding-left: 42px; }
+.auth-form .input-icon .lead { left: 14px; }
+.auth-form .input-icon .lead svg { width: 17px; height: 17px; }
+.auth-form .input-affix .input { padding-right: 50px; }
+.auth-form .input-affix-btn { right: 7px; width: 34px; height: 34px; border-radius: 7px; }
+.auth-form .input-affix-btn svg { width: 17px; height: 17px; }
+.auth-form .input::placeholder { font-size: 15.5px; }
+
+.auth-submit { height: 52px; margin-top: 8px; font-size: 15.5px; font-weight: 600; border-radius: 10px; }
+.auth-submit svg { width: 17px; height: 17px; }
 .auth-error { margin: 0; }
 
 /* field adornments */
@@ -1115,24 +1144,25 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .auth-link:hover { color: var(--accent); gap: 7px; text-decoration: none; }
 .auth-link-block { margin-top: 18px; }
 .auth-note {
-  margin-top: 16px;
-  padding: 10px 11px;
-  border-radius: var(--radius-sm);
+  margin-top: 22px;
+  padding: 13px 15px;
+  border-radius: 9px;
   background: rgba(227, 179, 65, 0.07);
   border: 1px solid rgba(227, 179, 65, 0.22);
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--amber-text);
-  line-height: 1.6;
+  line-height: 1.65;
 }
 .auth-note-quiet {
   display: flex;
-  gap: 8px;
+  gap: 11px;
   align-items: flex-start;
   background: var(--surface-2);
   border-color: var(--border);
   color: var(--text-faint);
+  font-size: 13px;
 }
-.auth-note-quiet svg { margin-top: 2px; flex: none; color: var(--text-ghost); }
+.auth-note-quiet svg { margin-top: 2px; flex: none; color: var(--text-ghost); width: 15px; height: 15px; }
 
 /* closed / success states */
 .auth-closed {
@@ -1226,10 +1256,10 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   .auth-hero-icon { width: 34px; height: 34px; border-radius: 10px; }
   .auth-hero-list li { grid-template-columns: 34px minmax(0, 1fr); gap: 15px; }
   .auth-hero-brand strong { font-size: 19px; }
-  .auth-card { max-width: 460px; }
-  .auth-card-head h1 { font-size: 28px; }
+  .auth-card { max-width: 480px; }
+  .auth-card-head h1 { font-size: 36px; }
   .auth-card-head p { font-size: 14px; }
-  .auth-submit { height: 42px; }
+  .auth-submit { height: 54px; font-size: 16px; }
   .auth-main { padding: 64px clamp(40px, 4.4vw, 88px); }
 }
 
