@@ -27,7 +27,36 @@ export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
 
+/*
+ * A shared tunnel (localtunnel, ngrok free, Cloudflare in front of a small VPS) answers *its own*
+ * 429/502/503 when its edge is busy — the request never reaches RSLMC. Retrying those once or twice
+ * with a short backoff is the difference between "the marketplace is broken" and a page that just
+ * takes half a second longer. Only idempotent calls are retried: replaying a POST could start a
+ * server twice.
+ */
+const TRANSIENT_EDGE = new Set([429, 502, 503, 504]);
+const RETRY_DELAYS_MS = [400, 1200];
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 async function request<T>(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
+  const idempotent = method === "GET" || method === "HEAD";
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await requestOnce<T>(method, path, body, init);
+    } catch (error) {
+      const retryable = error instanceof ApiError
+        && error.code === "edge_blocked"
+        && idempotent
+        && TRANSIENT_EDGE.has(error.status)
+        && attempt < RETRY_DELAYS_MS.length;
+      if (!retryable) throw error;
+      await wait(RETRY_DELAYS_MS[attempt]!);
+    }
+  }
+}
+
+async function requestOnce<T>(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const isBinary = body instanceof Blob;
   if (body !== undefined && !isBinary && !(body instanceof FormData)) headers.set("content-type", "application/json");
@@ -61,12 +90,17 @@ async function request<T>(method: string, path: string, body?: unknown, init: Re
     const fromPanel = Boolean(payload.error?.code) || Boolean(stamped);
     if (!fromPanel && response.status >= 400) {
       const edge = response.headers.get("cf-ray") ? "Cloudflare" : "a proxy in front of the panel";
+      const busy = response.status === 429 || response.status >= 502;
       throw new ApiError(
         response.status,
         "edge_blocked",
-        `${edge} refused this request (HTTP ${response.status}) before RSLMC saw it — ` +
-        "this is not a panel permission error. Check the proxy's WAF, bot-protection and rate limits for " +
-        `this host, and allow ${method} ${path}.`,
+        busy
+          ? `${edge} is rate-limiting or unavailable (HTTP ${response.status}) — the request never reached ` +
+            `RSLMC, so nothing in the panel is broken. This host is usually a free tunnel: wait a moment and ` +
+            `retry ${method} ${path}, or expose the panel on its own domain.`
+          : `${edge} refused this request (HTTP ${response.status}) before RSLMC saw it — ` +
+            "this is not a panel permission error. Check the proxy's WAF, bot-protection and rate limits for " +
+            `this host, and allow ${method} ${path}.`,
       );
     }
     throw new ApiError(

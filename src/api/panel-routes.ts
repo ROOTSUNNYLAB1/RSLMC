@@ -1,6 +1,7 @@
 import { Router, json, validate, v, forbidden, ApiException } from "../shared/http";
 import { requirePermission, hasPermission, permissionsForUser } from "../auth";
-import { APP_VERSION, DATA_LOCATION, MODE, PORT, PATHS, ROOT_DIR } from "../shared/config";
+import { describeTrust } from "../security/client-ip";
+import { APP_VERSION, DATA_LOCATION, MODE, PORT, PATHS, ROOT_DIR, TRUST_PROXY } from "../shared/config";
 import { compareCalVer, describeReleaseAge, parseCalVer } from "../shared/calver";
 import { hostStats, diskUsage } from "../resources/host";
 import { describeEnforcement } from "../resources/enforcement";
@@ -139,6 +140,17 @@ export function aboutPayload(user: any) {
       backups: PATHS.backups,
     } : null,
     enforcement: describeEnforcement(cgroups),
+    /*
+     * Reverse-proxy awareness, stated plainly. Behind nginx, Caddy, Cloudflare or a tunnel the panel
+     * otherwise sees only the proxy's address: every visitor shares one rate-limit bucket. The About
+     * page reports the current state and the exact variable that changes it, so an operator is never
+     * left guessing why "Slow down" appears on an idle panel.
+     */
+    clientAddress: {
+      trustedHops: TRUST_PROXY,
+      note: describeTrust(TRUST_PROXY),
+      envVar: "RSLMC_TRUST_PROXY",
+    },
     disk: { usedBytes: disk.usedBytes, freeBytes: disk.freeBytes, totalBytes: disk.totalBytes },
     update: {
       ...update,

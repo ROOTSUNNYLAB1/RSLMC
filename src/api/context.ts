@@ -1,16 +1,21 @@
 import { parseCookies } from "../shared/http";
 import { TRUST_PROXY } from "../shared/config";
+import { resolveClientIp } from "../security/client-ip";
 import type { RequestContext } from "../shared/http";
 
+/*
+ * Two bugs lived here:
+ *
+ *   1. `x-forwarded-for` was read left-most-first. That entry is whatever the client chose to send;
+ *      every real proxy *appends*, so the trustworthy value is the right-most hop.
+ *   2. `x-real-ip` was honoured even with TRUST_PROXY off, so anyone could set one header and mint a
+ *      fresh rate-limit bucket per request. Forwarded headers now only count when the operator has
+ *      said a proxy is in front (RSLMC_TRUST_PROXY).
+ */
 export function clientIp(req: Request): string {
-  if (TRUST_PROXY) {
-    const forwarded = req.headers.get("x-forwarded-for");
-    if (forwarded) return forwarded.split(",")[0]!.trim();
-  }
-  const direct = req.headers.get("x-real-ip");
-  if (direct) return direct;
-  // Bun.serve provides the socket address through server.requestIP; the wrapper sets this header.
-  return req.headers.get("x-rslmc-client-ip") ?? "unknown";
+  // Bun.serve provides the socket address through server.requestIP; the wrapper copies it here.
+  const socketIp = req.headers.get("x-rslmc-client-ip") ?? "unknown";
+  return resolveClientIp({ socketIp, headers: req.headers, trust: TRUST_PROXY }).ip;
 }
 
 export function buildContext(req: Request, url: URL, params: Record<string, string>, cookiesHeader?: string | null): RequestContext {

@@ -1,6 +1,6 @@
 {
   "name": "rslmc",
-  "version": "2026.12.10.38",
+  "version": "2026.12.10.39",
   "private": true,
   "description": "RSLMC \u2014 Minecraft game server management panel",
   "module": "src/index.ts",

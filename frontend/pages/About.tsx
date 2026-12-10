@@ -39,6 +39,7 @@ type About = {
   /** `null` for accounts without `system.manage`: absolute host paths are admin-only. */
   paths: { root: string; data: string; dataSource: string; dataNote: string | null; database: string; backups: string } | null;
   enforcement: { memory: { level: string; mechanism: string }; cpu: { level: string; mechanism: string }; disk: { level: string; mechanism: string } };
+  clientAddress: { trustedHops: number; note: string; envVar: string };
   disk: { usedBytes: number; freeBytes: number; totalBytes: number };
   update: {
     currentVersion: string; currentIsCalVer: boolean; latest: any; updateAvailable: boolean; dismissed: boolean;
@@ -662,6 +663,22 @@ export function AboutPage() {
             { key: "Backups", value: <CopyValue value={data.paths.backups} mono /> },
             { key: "Disk", value: `${formatBytes(data.disk.usedBytes)} used · ${formatBytes(data.disk.freeBytes)} free of ${formatBytes(data.disk.totalBytes)}` },
             {
+              /*
+               * Behind a proxy the panel only sees the proxy's address unless it is told to trust the
+               * forwarded one. Saying so — with the variable that fixes it — beats an operator seeing
+               * "Slow down" on an idle panel and concluding the limiter is broken.
+               */
+              key: "Client address",
+              value: (
+                <span className="row gap-8" style={{ justifyContent: "flex-end" }}>
+                  <Pill tone={data.clientAddress?.trustedHops ? "green" : "amber"}>
+                    {data.clientAddress?.trustedHops ? `proxy-aware · ${data.clientAddress.trustedHops} hop${data.clientAddress.trustedHops > 1 ? "s" : ""}` : "socket only"}
+                  </Pill>
+                  <span className="mono faint">{data.clientAddress?.envVar}</span>
+                </span>
+              ),
+            },
+            {
               key: "Enforcement",
               value: (
                 <span className="row gap-8" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
@@ -676,6 +693,9 @@ export function AboutPage() {
             { key: "Disk", value: `${formatBytes(data.disk.usedBytes)} used · ${formatBytes(data.disk.freeBytes)} free of ${formatBytes(data.disk.totalBytes)}` },
           ]} />
           {data.paths?.dataNote ? <p className="about-note muted" style={{ marginTop: 10 }}>{data.paths.dataNote}</p> : null}
+          {data.paths && data.clientAddress ? (
+            <p className="about-note muted" style={{ marginTop: 10 }}>{data.clientAddress.note}</p>
+          ) : null}
         </Card>
       </div>
 

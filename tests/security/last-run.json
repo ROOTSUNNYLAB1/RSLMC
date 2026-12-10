@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-10-31T14:56:14.066Z",
-  "dataDir": "/tmp/rslmc-pentest-2CH8me",
-  "total": 125,
+  "generatedAt": "2026-12-10T11:16:38.774Z",
+  "dataDir": "/tmp/rslmc-pentest-o9GY9R",
+  "total": 156,
   "failed": 0,
   "areas": [
     {
       "area": "Authentication",
-      "passed": 6,
-      "total": 6,
+      "passed": 8,
+      "total": 8,
       "rows": [
         {
           "id": "auth.1",
@@ -56,13 +56,29 @@
           "ok": true,
           "detail": "rate limiter engaged",
           "severity": "high"
+        },
+        {
+          "id": "audit.l5",
+          "area": "Authentication",
+          "name": "A disabled account answers like any other wrong password",
+          "ok": true,
+          "detail": "unknown 401/invalid_credentials, disabled 401/invalid_credentials",
+          "severity": "high"
+        },
+        {
+          "id": "audit.m2",
+          "area": "Authentication",
+          "name": "An OAuth callback with no state cookie is refused",
+          "ok": true,
+          "detail": "HTTP 302, session issued: false",
+          "severity": "high"
         }
       ]
     },
     {
       "area": "Session",
-      "passed": 6,
-      "total": 6,
+      "passed": 10,
+      "total": 10,
       "rows": [
         {
           "id": "auth.4",
@@ -86,6 +102,38 @@
           "name": "Session token is long and random (≥ 32 chars)",
           "ok": true,
           "detail": "token length ok",
+          "severity": "high"
+        },
+        {
+          "id": "auth.6b",
+          "area": "Session",
+          "name": "A normal sign-in gets the 12-hour session, not a year",
+          "ok": true,
+          "detail": "Max-Age=43200s",
+          "severity": "high"
+        },
+        {
+          "id": "auth.6c",
+          "area": "Session",
+          "name": "Remember me issues a one-year session when asked",
+          "ok": true,
+          "detail": "Max-Age=31536000s, expires in 365.0 days",
+          "severity": "high"
+        },
+        {
+          "id": "auth.6d",
+          "area": "Session",
+          "name": "Remember me is still HttpOnly and SameSite",
+          "ok": true,
+          "detail": "attributes unchanged by the longer lifetime",
+          "severity": "high"
+        },
+        {
+          "id": "auth.6e",
+          "area": "Session",
+          "name": "A non-boolean remember value cannot stretch the session",
+          "ok": true,
+          "detail": "→ HTTP 400",
           "severity": "high"
         },
         {
@@ -116,8 +164,8 @@
     },
     {
       "area": "CSRF",
-      "passed": 3,
-      "total": 3,
+      "passed": 5,
+      "total": 5,
       "rows": [
         {
           "id": "auth.8",
@@ -142,13 +190,44 @@
           "ok": true,
           "detail": "origin https://evil.example → 403",
           "severity": "high"
+        },
+        {
+          "id": "auth.10b",
+          "area": "CSRF",
+          "name": "A foreign hostname is still refused (no suffix matching)",
+          "ok": true,
+          "detail": "origin https://panel.pentest.invalid → 403",
+          "severity": "high"
+        },
+        {
+          "id": "auth.10c",
+          "area": "CSRF",
+          "name": "A lookalike origin is refused",
+          "ok": true,
+          "detail": "→ 403",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "area": "Rate limits",
+      "passed": 1,
+      "total": 1,
+      "rows": [
+        {
+          "id": "auth.7",
+          "area": "Rate limits",
+          "name": "Forged x-forwarded-for / x-real-ip cannot reset the login limiter",
+          "ok": true,
+          "detail": "→ statuses 429,429,429,429,429",
+          "severity": "high"
         }
       ]
     },
     {
       "area": "Authorization",
-      "passed": 15,
-      "total": 15,
+      "passed": 19,
+      "total": 19,
       "rows": [
         {
           "id": "authz.1",
@@ -268,6 +347,38 @@
           "name": "A user can still tune their own server's properties",
           "ok": true,
           "detail": "→ 200, motd \"hello there\"",
+          "severity": "high"
+        },
+        {
+          "id": "followup.r3",
+          "area": "Authorization",
+          "name": "An unlisted write to a server route is never treated as a read",
+          "ok": true,
+          "detail": "HTTP 404 not_found",
+          "severity": "high"
+        },
+        {
+          "id": "followup.r2",
+          "area": "Authorization",
+          "name": "A plain User cannot change resource settings (local route)",
+          "ok": true,
+          "detail": "HTTP 403",
+          "severity": "high"
+        },
+        {
+          "id": "followup.o3",
+          "area": "Authorization",
+          "name": "A sub-user's stored scope is enforced (read yes, command no)",
+          "ok": true,
+          "detail": "scope 200, read 200, command 403",
+          "severity": "high"
+        },
+        {
+          "id": "followup.n1",
+          "area": "Authorization",
+          "name": "Re-scoping an existing share actually changes it (both ways)",
+          "ok": true,
+          "detail": "narrow 200, blocked 403, widen 200, allowed 400",
           "severity": "high"
         }
       ]
@@ -716,8 +827,8 @@
     },
     {
       "area": "Registration",
-      "passed": 1,
-      "total": 1,
+      "passed": 2,
+      "total": 2,
       "rows": [
         {
           "id": "trans.3",
@@ -725,6 +836,14 @@
           "name": "Registration is closed when the administrator has not opened it",
           "ok": true,
           "detail": "→ 403 registration_closed",
+          "severity": "high"
+        },
+        {
+          "id": "audit.h5",
+          "area": "Registration",
+          "name": "The sign-up default role cannot be an administrator role",
+          "ok": true,
+          "detail": "HTTP 400 “Administrator” can reach the administration area, so it cannot be the role for self-registered accounts. Pick a role that only has server-level access (for example User or Viewer).",
           "severity": "high"
         }
       ]
@@ -880,7 +999,54 @@
           "area": "Updates",
           "name": "About reports a CalVer version and the update settings",
           "ok": true,
-          "detail": "2026.10.31.3 interval=360",
+          "detail": "2026.12.10.38 interval=1440",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "area": "Docker",
+      "passed": 5,
+      "total": 5,
+      "rows": [
+        {
+          "id": "upd.14",
+          "area": "Docker",
+          "name": "A plain User cannot repoint the panel's Docker daemon",
+          "ok": true,
+          "detail": "→ 403 forbidden",
+          "severity": "high"
+        },
+        {
+          "id": "upd.15",
+          "area": "Docker",
+          "name": "Anonymous requests cannot repoint the Docker daemon",
+          "ok": true,
+          "detail": "→ 401",
+          "severity": "high"
+        },
+        {
+          "id": "upd.16",
+          "area": "Docker",
+          "name": "Repointing the Docker daemon without a CSRF token is rejected",
+          "ok": true,
+          "detail": "→ 403",
+          "severity": "high"
+        },
+        {
+          "id": "upd.17",
+          "area": "Docker",
+          "name": "An endpoint scheme Docker cannot speak is refused",
+          "ok": true,
+          "detail": "→ 400 bad_endpoint",
+          "severity": "high"
+        },
+        {
+          "id": "upd.18",
+          "area": "Docker",
+          "name": "A plain User cannot clear the Docker endpoint",
+          "ok": true,
+          "detail": "→ 403",
           "severity": "high"
         }
       ]
@@ -927,7 +1093,7 @@
           "area": "Single sign-on",
           "name": "A callback without the matching state cookie is refused",
           "ok": true,
-          "detail": "Location → /login?oauth_error=Discord%20rejected%20the%20sign-in%20(400).",
+          "detail": "Location → /login?oauth_error=The%20sign-in%20request%20could%20not%20be%20verified%20(the%20state%20cookie%20is%20missing).%20Start%20the%20sign-in%20again%20from%20this%20browser.",
           "severity": "high"
         },
         {
@@ -935,7 +1101,7 @@
           "area": "Single sign-on",
           "name": "The callback never redirects to a caller-supplied host (no open redirect)",
           "ok": true,
-          "detail": "Location → /login?oauth_error=The%20sign-in%20link%20expired%20or%20was%20already%20used.%2",
+          "detail": "Location → /login?oauth_error=Discord%20rejected%20the%20sign-in%20(400).",
           "severity": "high"
         },
         {
@@ -1100,8 +1266,8 @@
     },
     {
       "area": "Nodes",
-      "passed": 11,
-      "total": 11,
+      "passed": 13,
+      "total": 13,
       "rows": [
         {
           "id": "node.1",
@@ -1189,6 +1355,137 @@
           "name": "A traversal attempt through a server path cannot reach node routes",
           "ok": true,
           "detail": "HTTP 400",
+          "severity": "high"
+        },
+        {
+          "id": "audit.m4",
+          "area": "Nodes",
+          "name": "A signed-in user cannot read the node inventory endpoint",
+          "ok": true,
+          "detail": "HTTP 403",
+          "severity": "high"
+        },
+        {
+          "id": "followup.o4",
+          "area": "Nodes",
+          "name": "A cloud metadata address is refused as a node",
+          "ok": true,
+          "detail": "HTTP 400 node_address_refused",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "area": "Uploads",
+      "passed": 2,
+      "total": 2,
+      "rows": [
+        {
+          "id": "audit.k1",
+          "area": "Uploads",
+          "name": "An extract upload with a traversing filename writes nothing outside the temp folder",
+          "ok": true,
+          "detail": "HTTP 201, no escaped file",
+          "severity": "high"
+        },
+        {
+          "id": "followup.o6",
+          "area": "Uploads",
+          "name": "An oversized upload is refused before the body is parsed",
+          "ok": true,
+          "detail": "HTTP 413",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "area": "Roles",
+      "passed": 4,
+      "total": 4,
+      "rows": [
+        {
+          "id": "audit.h1.prep",
+          "area": "Roles",
+          "name": "A delegated helpdesk account can be created for the escalation checks",
+          "ok": true,
+          "detail": "role 201, login 200",
+          "severity": "high"
+        },
+        {
+          "id": "audit.h1",
+          "area": "Roles",
+          "name": "An unknown role name cannot smuggle a powerful role past the grant check",
+          "ok": true,
+          "detail": "HTTP 400, user created: false",
+          "severity": "high"
+        },
+        {
+          "id": "audit.h3",
+          "area": "Roles",
+          "name": "role.manage cannot add a permission the actor does not hold",
+          "ok": true,
+          "detail": "HTTP 403 forbidden",
+          "severity": "high"
+        },
+        {
+          "id": "audit.h4",
+          "area": "Roles",
+          "name": "A non-root user.manage holder cannot delete the root administrator",
+          "ok": true,
+          "detail": "HTTP 403",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "area": "Files",
+      "passed": 2,
+      "total": 2,
+      "rows": [
+        {
+          "id": "audit.h2",
+          "area": "Files",
+          "name": "level-name refuses a path instead of joining it onto the server directory",
+          "ok": true,
+          "detail": "HTTP 400 World folder must be a single folder name (letters, numbers, - and _, up to 64 characters) — no slashes or ..",
+          "severity": "high"
+        },
+        {
+          "id": "audit.m8",
+          "area": "Files",
+          "name": "A write through a dangling symlink does not leave the server directory",
+          "ok": true,
+          "detail": "HTTP 404, escaped: false",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "area": "Disclosure",
+      "passed": 1,
+      "total": 1,
+      "rows": [
+        {
+          "id": "audit.h7",
+          "area": "Disclosure",
+          "name": "User-written renderer output is sandboxed away from the panel origin",
+          "ok": true,
+          "detail": "HTTP 200 csp=\"sandbox allow-scripts allow-forms allow-popups allow-modals \"",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "area": "2FA",
+      "passed": 1,
+      "total": 1,
+      "rows": [
+        {
+          "id": "audit.m5",
+          "area": "2FA",
+          "name": "Resetting two-factor setup needs the current password when 2FA is on",
+          "ok": true,
+          "detail": "HTTP 400 Two-factor authentication is already on. Enter your current password to replace it.",
           "severity": "high"
         }
       ]

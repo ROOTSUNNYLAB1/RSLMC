@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "n
 import { join, resolve, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { migrateLegacyData, resolveDataLocation } from "./data-location";
+import { parseTrustProxy } from "../security/client-ip";
 export type PanelMode = "development" | "production";
 
 const ROOT = resolve(dirname(import.meta.dir), "..");
@@ -49,7 +50,12 @@ export const ROOT_DIR = ROOT;
 export const MODE: PanelMode = (env("RSLMC_MODE", "development") === "production" ? "production" : "development");
 export const PORT = Number(env("RSLMC_PORT", "3000"));
 export const HOST = env("RSLMC_HOST", "0.0.0.0");
-export const TRUST_PROXY = env("RSLMC_TRUST_PROXY", "false") === "true";
+/*
+ * How many proxy hops in front of the panel are trusted when reading the client address. 0 (the
+ * default) ignores `x-forwarded-for` entirely; 1 is the common nginx/Caddy/tunnel case; n>1 is a
+ * CDN → load balancer chain. Kept in sync with src/security/client-ip.ts.
+ */
+export const TRUST_PROXY = parseTrustProxy(env("RSLMC_TRUST_PROXY", "false"));
 /*
  * One folder holds the whole installation. Linux → /opt/rslmc, Windows → %ProgramData%\RSLMC (or
  * %LOCALAPPDATA%\RSLMC without admin rights), macOS → ~/Library/Application Support/RSLMC.
