@@ -171,20 +171,24 @@ export function ConsolePanel({
           className="row"
           style={{ gap: 5, fontSize: 11, color: live && connection === "open" ? "var(--green)" : live && connection !== "open" ? "var(--amber)" : "var(--text-faint)" }}
         >
+          {/*
+            * The console stream reconnects on its own and falls back to polling while it does. That is
+            * the panel working normally, so it is not a status the operator needs to read — the old
+            * "Stream interrupted — polling" label appeared every time a server started and looked like
+            * an error. The dot carries the only state that matters: sending output, or not.
+            */}
           <span
-            className={live && connection === "open" ? "live-dot" : ""}
+            className={live && !foreign ? "live-dot" : ""}
             style={{
               width: 6, height: 6, borderRadius: "50%",
-              background: live && connection === "open" && !foreign ? "var(--green)" : live ? "var(--amber)" : "var(--text-ghost)",
+              background: live && !foreign ? "var(--green)" : live ? "var(--amber)" : "var(--text-ghost)",
             }}
           />
           {foreign
             ? "Process adopted — output not captured"
-            : !live
-              ? "Server offline"
-              : connection === "open"
-                ? "Live"
-                : connection === "connecting" ? "Connecting…" : "Stream interrupted — polling"}
+            : live
+              ? "Live"
+              : "Server offline"}
         </span>
         <div className="spacer" />
         <div className="row" style={{ gap: 4 }}>

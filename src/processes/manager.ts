@@ -38,6 +38,14 @@ import { heapMbFor, initialHeapMbFor } from "../minecraft/jvm-presets";
 import { explainCrash } from "./crash-cause";
 
 const CONSOLE_LIMIT = 6000;
+/*
+ * Crash recovery policy. The old code restarted a crashed server every ten seconds with no ceiling and
+ * no backoff, so a server that could never start produced an endless start→crash loop.
+ */
+const CRASH_BACKOFF_MS = [10_000, 30_000, 60_000, 120_000];
+const MAX_CRASH_RECOVERIES = 4;
+/** How long a run must last before it counts as healthy and resets the crash streak. */
+const STABLE_RUN_MS = 2 * 60_000;
 // Live usage on the dashboard/overview: one sample per second.
 const METRIC_INTERVAL_MS = 1_000;
 const METRIC_PERSIST_MS = 15_000;
@@ -75,6 +83,15 @@ interface ManagedProcess {
   lastDockerRead?: number;
   lastDockerMem?: number;
   lastDockerRunning?: boolean;
+  /*
+   * Crash recovery used to be an unbounded loop: every unexpected exit scheduled a restart ten
+   * seconds later, forever. A server that cannot start — a corrupt world, a missing dependency, an
+   * out-of-memory kill at boot — restarted, crashed, restarted, and filled the console and the
+   * notifications with the same two lines several hundred times an hour while the operator watched.
+   * Now: consecutive crashes are counted, the delay backs off, and the loop stops.
+   */
+  crashStreak: number;
+  crashTimer?: ReturnType<typeof setTimeout>;
 }
 
 const managed = new Map<number, ManagedProcess>();
@@ -156,6 +173,7 @@ function ensureEntry(serverId: number): ManagedProcess {
       },
       process: null, diskBytes: 0, lastDiskSample: 0, lastPersist: 0,
       stoppingRequested: false, restarting: false, pendingLines: [], lastCpu: 0,
+      crashStreak: 0,
     };
     managed.set(serverId, entry);
   }
@@ -656,6 +674,15 @@ export async function startServer(serverId: number, actor = "system"): Promise<v
 async function startServerUnlocked(serverId: number, actor: string): Promise<void> {
   {
     const entry = ensureEntry(serverId);
+    /*
+     * A person pressing Start is the end of any automatic recovery: cancel a pending crash restart and
+     * reset the streak, so the server gets a full set of attempts again. Only a crash-recovery start
+     * keeps the streak (that is what bounds the loop).
+     */
+    if (actor !== "crash-recovery") {
+      if (entry.crashTimer) { clearTimeout(entry.crashTimer); entry.crashTimer = undefined; }
+      entry.crashStreak = 0;
+    }
     const server = getServerRow(serverId);
     if (["starting", "online", "stopping", "restarting"].includes(entry.state.status)) {
       throw new ApiException(409, "invalid_state", `Server is already ${entry.state.status}`);
@@ -1046,6 +1073,8 @@ function handleExit(serverId: number, exitCode: number | null, signalCode: strin
   const server = queryOne<ServerRow>("SELECT * FROM servers WHERE id = ?", [serverId]);
   const wasStopping = entry.stoppingRequested;
   const wasRestarting = entry.restarting;
+  // Captured before the timestamp is cleared: crash recovery needs to know how long the run lasted.
+  const ranForMs = entry.state.startedAt ? Date.now() - entry.state.startedAt : 0;
   entry.state.exitCode = exitCode;
   entry.process = null;
   entry.state.pid = null;
@@ -1117,15 +1146,50 @@ function handleExit(serverId: number, exitCode: number | null, signalCode: strin
       severity: "error", kind: "server_crash", link: `/servers/${serverId}/console`,
       dedupeKey: `crash:${serverId}`,
     });
+    /*
+     * Bounded crash recovery.
+     *
+     * A server that dies instantly on every start is not "recovering" — it is broken, and restarting
+     * it is noise. Three rules keep the loop honest:
+     *   1. Consecutive crashes are counted, and the wait backs off (10s, 30s, 60s, 120s).
+     *   2. After MAX_CRASH_RECOVERIES consecutive crashes the panel stops trying, says why in the
+     *      console, and leaves the server in "crashed" for a human to look at.
+     *   3. A server that stays up for STABLE_RUN_MS clears the streak, so a long-lived server that
+     *      crashes once months later still gets its automatic restart.
+     */
     if (server.crash_recovery === 1) {
-      setStatus(serverId, "recovering");
-      systemLine(serverId, "Crash recovery is enabled — restarting in 10 seconds.");
-      setTimeout(() => {
-        startServer(serverId, "crash-recovery").catch((err) => {
-          systemLine(serverId, `Crash recovery restart failed: ${err instanceof Error ? err.message : String(err)}`);
-          setStatus(serverId, "error");
+      if (ranForMs >= STABLE_RUN_MS) entry.crashStreak = 0;
+      entry.crashStreak += 1;
+
+      if (entry.crashStreak > MAX_CRASH_RECOVERIES) {
+        systemLine(
+          serverId,
+          `Crash recovery stopped after ${MAX_CRASH_RECOVERIES} consecutive crashes. ` +
+            "The server is left stopped so it can be inspected; fix the cause, then press Start.",
+        );
+        notify({
+          title: `${server.name}: crash recovery stopped`,
+          body: `Crashed ${MAX_CRASH_RECOVERIES} times in a row. Automatic restarts are paused until the server is started manually.`,
+          severity: "error", kind: "server_crash", link: `/servers/${serverId}/console`,
+          dedupeKey: `crash-loop:${serverId}`,
         });
-      }, 10_000);
+        entry.crashStreak = 0;
+      } else {
+        const delayMs = CRASH_BACKOFF_MS[Math.min(entry.crashStreak - 1, CRASH_BACKOFF_MS.length - 1)]!;
+        setStatus(serverId, "recovering");
+        systemLine(
+          serverId,
+          `Crash recovery: attempt ${entry.crashStreak} of ${MAX_CRASH_RECOVERIES}, restarting in ${Math.round(delayMs / 1000)}s.`,
+        );
+        if (entry.crashTimer) clearTimeout(entry.crashTimer);
+        entry.crashTimer = setTimeout(() => {
+          entry.crashTimer = undefined;
+          startServer(serverId, "crash-recovery").catch((err) => {
+            systemLine(serverId, `Crash recovery restart failed: ${err instanceof Error ? err.message : String(err)}`);
+            setStatus(serverId, "error");
+          });
+        }, delayMs);
+      }
     }
   }
 }
@@ -1173,6 +1237,8 @@ export async function stopServer(serverId: number, actor = "system", opts: { tim
   return withLock(serverId, async () => {
     const entry = ensureEntry(serverId);
     const server = getServerRow(serverId);
+    if (entry.crashTimer) { clearTimeout(entry.crashTimer); entry.crashTimer = undefined; }
+    if (actor !== "crash-recovery") entry.crashStreak = 0;
     if (!entry.process || !entry.state.pid) throw new ApiException(409, "invalid_state", "Server is not running");
     if (entry.state.foreign) {
       // No stdin pipe exists for a process we did not spawn, so a graceful stop is impossible.

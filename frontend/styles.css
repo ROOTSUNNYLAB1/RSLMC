@@ -3483,3 +3483,115 @@ html[data-theme] body { transition: background-color 220ms var(--ease); }
 /* The box and its single-line label must sit on the same centre line now that the caption is gone. */
 .auth-remember { align-items: center; }
 .auth-remember-box { margin-top: 0; }
+
+/* ------------------------------------------------------------------ */
+/* File manager                                                        */
+/* ------------------------------------------------------------------ */
+/*
+ * The table got sortable headers, a right-click menu and a drop zone. Kept deliberately quiet: one
+ * border, one hover, one overlay — the panel's visual language is not a file explorer's.
+ */
+.file-row.file-head {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.file-row.file-head:hover { background: var(--surface-2); }
+.file-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  padding: 0;
+  transition: color var(--t-fast) var(--ease);
+}
+.file-sort:hover { color: var(--text-dim); }
+.file-sort:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 4px; }
+.file-sort.fmeta { justify-content: flex-end; }
+
+/* Drop zone: the overlay is the affordance, the table is the target. */
+.file-drop { position: relative; min-height: 120px; }
+.file-drop.on { background: rgba(62, 207, 114, 0.04); }
+.file-drop-overlay {
+  position: absolute;
+  inset: 6px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  align-content: center;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  color: var(--text-dim);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* Row context menu. */
+.file-menu-scrim { position: fixed; inset: 0; z-index: 60; }
+.file-menu {
+  position: fixed;
+  z-index: 61;
+  min-width: 186px;
+  padding: 5px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  display: grid;
+  gap: 1px;
+  animation: file-menu-in 90ms var(--ease);
+}
+@keyframes file-menu-in {
+  from { opacity: 0; transform: translateY(-3px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .file-menu { animation: none; }
+}
+.file-menu-head {
+  padding: 5px 8px 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-menu button,
+.file-menu a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.file-menu button:hover,
+.file-menu a:hover { background: var(--surface-3); color: var(--text); }
+.file-menu button.danger { color: #f28b8b; }
+.file-menu button.danger:hover { background: rgba(242, 139, 139, 0.1); }
+.file-menu button:focus-visible,
+.file-menu a:focus-visible { outline: none; box-shadow: var(--ring); }
+.file-menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }

@@ -52,7 +52,6 @@ export function Sidebar({
     { to: `/servers/${server.id}/backups`, label: "Backups", icon: <Archive size={14} />, permission: "server.backups" },
     { to: `/servers/${server.id}/activity`, label: "Activity", icon: <Activity size={14} /> },
     { to: `/servers/${server.id}/schedules`, label: "Schedules", icon: <ListChecks size={14} />, permission: "server.schedules" },
-    { to: `/servers/${server.id}/databases`, label: "Databases", icon: <Database size={14} />, permission: "server.settings" },
     { to: `/servers/${server.id}/startup`, label: "Startup", icon: <Power size={14} />, permission: ["server.settings", "server.startup"] },
     { to: `/servers/${server.id}/networking`, label: "Networking", icon: <Network size={14} />, permission: "server.allocations" },
     { to: `/servers/${server.id}/settings`, label: "Settings", icon: <Cog size={14} />, permission: "server.settings" },

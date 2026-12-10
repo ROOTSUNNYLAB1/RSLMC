@@ -691,40 +691,6 @@ function AppStartupPage({ server }: { server: ServerSummary }) {
   );
 }
 
-export function DatabasesPage({ server }: { server: ServerSummary }) {
-  return (
-    <>
-      <PageHeader title="Databases" icon={<Server size={19} />} subtitle={<>Database provisioning for <strong style={{ color: "var(--text)" }}>{server.name}</strong></>} />
-      <Banner tone="info" title="Database provisioning is not part of this build">
-        RSLMC does not create MySQL/MariaDB databases for plugins. Most plugins store data in SQLite or
-        YAML inside the server folder, which is backed up with the rest of the server.
-      </Banner>
-      <Card title="What plugins can use today" icon={<Server size={12} />}>
-        <div className="stack" style={{ gap: 10, fontSize: 12.5, color: "var(--text-dim)", lineHeight: 1.65 }}>
-          <p style={{ margin: 0 }}>
-            Most plugins fall back to SQLite or YAML storage inside the server directory, which RSLMC backs up with the rest of the data. If a plugin requires an external database, configure its credentials in the plugin's own config file through the Files page.
-          </p>
-          <p style={{ margin: 0 }}>
-            What a complete implementation would add: a managed MariaDB instance per node, per-server schemas, generated credentials stored with envelope encryption, connection limits and an audit trail for every credential view.
-          </p>
-          <div className="row" style={{ gap: 8 }}>
-            <Pill tone="neutral">SQLite (plugin-managed)</Pill>
-            <Pill tone="neutral">YAML (plugin-managed)</Pill>
-            <Pill tone="amber">MySQL — not provisioned</Pill>
-          </div>
-        </div>
-      </Card>
-    </>
-  );
-}
-
-/*
- * Switching how a running server runs.
- *
- * Both runtimes use the same directory — a container bind-mounts it at /data — so this moves nothing
- * and downloads nothing. It is refused while the server is running, and refused when Docker is not
- * usable, with the daemon's own words as the reason.
- */
 function RuntimeSwitch({ server, running, onChanged }: { server: ServerSummary; running: boolean; onChanged: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);

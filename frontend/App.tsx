@@ -19,7 +19,7 @@ import { MapPage } from "./pages/MapPage";
 import { MapViewPage } from "./pages/MapView";
 import { BackupsPage } from "./pages/Backups";
 import { SchedulesPage } from "./pages/Schedules";
-import { DatabasesPage, SettingsPage, StartupPage } from "./pages/Settings";
+import { SettingsPage, StartupPage } from "./pages/Settings";
 import { NetworkingPage } from "./pages/Networking";
 import { ActivityPage } from "./pages/Activity";
 import { ErrorBoundary } from "./components/error-boundary";
@@ -54,7 +54,6 @@ const SERVER_PAGES: Record<string, { label: string; permission?: string | string
   backups: { label: "Backups", permission: "server.backups" },
   activity: { label: "Activity" },
   schedules: { label: "Schedules", permission: "server.schedules" },
-  databases: { label: "Databases", permission: "server.settings" },
   startup: { label: "Startup", permission: ["server.settings", "server.startup"] },
   networking: { label: "Networking", permission: "server.allocations" },
   settings: { label: "Settings", permission: "server.settings" },
@@ -330,7 +329,6 @@ export function App() {
         case "backups": return <BackupsPage server={server} />;
         case "activity": return <ActivityPage server={server} />;
         case "schedules": return <SchedulesPage server={server} />;
-        case "databases": return <DatabasesPage server={server} />;
         case "startup": return <StartupPage server={server} />;
         case "networking": return <NetworkingPage server={server} />;
         case "settings": return <SettingsPage server={server} />;
