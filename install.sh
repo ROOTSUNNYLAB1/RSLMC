@@ -1494,7 +1494,11 @@ else
 #!/usr/bin/env bash
 # rslmc-ctl — start/stop the panel without systemd (containers, WSL, user installs).
 set -uo pipefail
-DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+# The panel's CODE directory, not this script's directory. The root-owned script lives in
+# /usr/local/sbin while the code lives in /opt/rslmc, so deriving the code path from
+# BASH_SOURCE[0] sent "bun src/index.ts" into /usr/local/sbin and every start died with
+#   error: Module not found "src/index.ts"
+DIR="${INSTALL_PATH}"
 DATA="${DATA_DIR}"
 PIDFILE="\$DATA/rslmc.pid"
 LOGFILE="\$DATA/logs/panel.log"
@@ -1506,7 +1510,12 @@ start() {
   mkdir -p "\$DATA/logs"
   set -a; . "\$ENVFILE"; set +a
   # No subshell here: \$! must be the panel's own pid, or stop would kill a shell that already exited.
-  cd "\$DIR" || return 1
+  cd "\$DIR" || { echo "cannot enter \$DIR — the install directory is missing"; return 1; }
+  if [[ ! -f "\$DIR/src/index.ts" ]]; then
+    echo "\$DIR/src/index.ts is missing, so there is no panel to start."
+    echo "Re-run the installer, or restore ${INSTALL_PATH}.previous over \$DIR."
+    return 1
+  fi
   nohup "\$BUN" src/index.ts >>"\$LOGFILE" 2>&1 &
   local child=\$!
   echo "\$child" >"\$PIDFILE"
