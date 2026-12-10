@@ -43,12 +43,14 @@ function passwordVerifyLimiter(userId: number): void {
 
 export function registerAuthRoutes(api: Router): void {
   api.post("/api/auth/login", async (ctx) => {
-    const body = await ctx.body<{ username?: string; password?: string; totp?: string }>();
+    const body = await ctx.body<{ username?: string; password?: string; totp?: string; remember?: boolean }>();
     const input = validate(
       {
         username: v.string({ min: 1, max: 64 }),
         password: v.string({ min: 1, max: 200 }),
         totp: v.string({ min: 6, max: 8, optional: true }),
+        /* Opt-in long session. Absent or false keeps the 12-hour default. */
+        remember: v.boolean({ optional: true }),
       },
       body,
     );
@@ -66,22 +68,27 @@ export function registerAuthRoutes(api: Router): void {
     const result = await login(username, password, input.totp, {
       ip: ctx.clientIp,
       userAgent: ctx.headers.get("user-agent") ?? "unknown",
-    });
+    }, input.remember === true);
     recordAudit({
       actorId: result.user.id, actorName: result.user.username, action: "auth.login",
       result: "success", ip: ctx.clientIp, targetType: "session",
-      metadata: { userAgent: ctx.headers.get("user-agent")?.slice(0, 120) },
+      metadata: {
+        userAgent: ctx.headers.get("user-agent")?.slice(0, 120),
+        // A year-long session should be visible in the audit log, not a silent consequence.
+        remembered: result.remembered,
+      },
     });
     const response = json({
       user: result.user,
       csrfToken: result.csrfToken,
       expiresAt: result.expiresAt,
+      remembered: result.remembered,
       // A pointer, not a claim of enforcement: nothing blocks the panel until the password changes.
       securityNotice: result.user.mustChangePassword
         ? "This account still uses the bootstrap password. Change it in My Profile before anyone else can reach this panel."
         : null,
     });
-    response.headers.append("set-cookie", serializeCookie(SESSION_COOKIE, result.token, sessionCookieOptions(ctx.req)));
+    response.headers.append("set-cookie", serializeCookie(SESSION_COOKIE, result.token, sessionCookieOptions(ctx.req, result.ttlMs)));
     return response;
   });
 
@@ -138,7 +145,7 @@ export function registerAuthRoutes(api: Router): void {
       expiresAt: result.expiresAt,
       securityNotice: null,
     }, { status: 201 });
-    response.headers.append("set-cookie", serializeCookie(SESSION_COOKIE, result.token, sessionCookieOptions(ctx.req)));
+    response.headers.append("set-cookie", serializeCookie(SESSION_COOKIE, result.token, sessionCookieOptions(ctx.req, result.ttlMs)));
     return response;
   });
 

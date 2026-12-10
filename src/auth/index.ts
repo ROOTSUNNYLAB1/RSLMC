@@ -9,7 +9,24 @@ import { MODE } from "../shared/config";
 import { DEFAULT_THEME } from "../shared/themes";
 
 export const SESSION_COOKIE = "rslmc_session";
-const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
+
+/** Default session lifetime: a working day. Signing out early is always available. */
+export const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
+
+/**
+ * "Remember me" lifetime: one year.
+ *
+ * A long session is a real trade — a stolen cookie lasts a year — which is why it is opt-in per
+ * sign-in, never a setting that quietly applies to everyone. The session row and the cookie always
+ * agree: the row's `expires_at` is written from the same value that sets the cookie, so a remembered
+ * session cannot outlive its row (or the other way round).
+ */
+export const REMEMBER_TTL_MS = 1000 * 60 * 60 * 24 * 365;
+
+/** The lifetime a login asked for. Anything other than an explicit `true` means the default. */
+export function sessionTtl(remember?: boolean): number {
+  return remember === true ? REMEMBER_TTL_MS : SESSION_TTL_MS;
+}
 
 interface UserRow {
   id: number;
@@ -87,6 +104,10 @@ export interface LoginResult {
   user: UserPublic;
   expiresAt: string;
   requiresTotp: boolean;
+  /** True when the caller asked for a long-lived session. */
+  remembered: boolean;
+  /** Lifetime actually applied to the session row and to the cookie, in milliseconds. */
+  ttlMs: number;
 }
 
 export class AuthError extends ApiException {}
@@ -96,6 +117,7 @@ export async function login(
   password: string,
   totp: string | undefined,
   meta: { ip: string; userAgent: string },
+  remember = false,
 ): Promise<LoginResult> {
   const user = findUserByUsername(username);
   // Constant-ish work for unknown users to avoid trivial username enumeration by timing.
@@ -168,7 +190,8 @@ export async function login(
 
   const token = randomBytes(32).toString("base64url");
   const csrfToken = randomBytes(24).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  const ttl = sessionTtl(remember);
+  const expiresAt = new Date(Date.now() + ttl).toISOString();
   insert(
     "INSERT INTO sessions (id, user_id, csrf_token, ip, user_agent, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
     [hashToken(token), user.id, csrfToken, meta.ip, meta.userAgent.slice(0, 250), expiresAt],
@@ -178,7 +201,7 @@ export async function login(
     [user.id],
   );
   const refreshed = findUserById(user.id)!;
-  return { token, csrfToken, user: publicUser(refreshed), expiresAt, requiresTotp: false };
+  return { token, csrfToken, user: publicUser(refreshed), expiresAt, requiresTotp: false, remembered: remember === true, ttlMs: ttl };
 }
 
 /**
@@ -189,10 +212,11 @@ export async function login(
 export function createSessionForUser(
   user: { id: number },
   meta: { ip: string; userAgent: string },
+  remember = false,
 ): { token: string; csrfToken: string; expiresAt: string } {
   const token = randomBytes(32).toString("base64url");
   const csrfToken = randomBytes(24).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  const expiresAt = new Date(Date.now() + sessionTtl(remember)).toISOString();
   insert(
     "INSERT INTO sessions (id, user_id, csrf_token, ip, user_agent, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
     [hashToken(token), user.id, csrfToken, meta.ip, meta.userAgent.slice(0, 250), expiresAt],
@@ -252,9 +276,14 @@ export function isSecureRequest(req?: Request): boolean {
   return forwarded === "https";
 }
 
-export function sessionCookieOptions(req?: Request) {
+/**
+ * Cookie attributes for a session. `ttlMs` must be the lifetime the *session row* was given —
+ * a remembered cookie that expires before its row leaves a dead row behind, and a cookie that
+ * outlives its row looks like a working login that silently 401s. Defaults to the normal 12 hours.
+ */
+export function sessionCookieOptions(req?: Request, ttlMs: number = SESSION_TTL_MS) {
   return {
-    maxAge: SESSION_TTL_MS / 1000,
+    maxAge: Math.floor(ttlMs / 1000),
     httpOnly: true,
     secure: isSecureRequest(req),
     sameSite: "Lax" as const,

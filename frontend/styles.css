@@ -3444,3 +3444,46 @@ html[data-theme] body { transition: background-color 220ms var(--ease); }
   .splash-header { padding: 0 16px; }
   .splash-status { padding: 0 16px 18px; }
 }
+
+/* "Remember me": a checkbox the panel owns (the native box is 4px tall next to this type scale). */
+.auth-remember {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 2px;
+  cursor: pointer;
+  user-select: none;
+}
+.auth-remember-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.auth-remember-box {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-2);
+  border-radius: 5px;
+  background: var(--surface-4);
+  color: var(--bg);
+  transition: background 120ms var(--ease), border-color 120ms var(--ease), box-shadow 120ms var(--ease);
+}
+.auth-remember-box.on { background: var(--accent); border-color: var(--accent); }
+.auth-remember:hover .auth-remember-box { border-color: var(--border-3); }
+.auth-remember-input:focus-visible + .auth-remember-box { box-shadow: var(--ring); }
+.auth-remember-text { font-size: 12.5px; color: var(--text-dim); line-height: 1.4; }
+.auth-remember-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-ghost);
+  line-height: 1.45;
+}

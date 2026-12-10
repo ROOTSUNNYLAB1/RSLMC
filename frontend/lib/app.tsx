@@ -80,7 +80,7 @@ interface SessionValue {
   loading: boolean;
   securityNotice: string | null;
   unreadNotifications: number;
-  login: (username: string, password: string, totp?: string) => Promise<{ requiresTotp?: boolean }>;
+  login: (username: string, password: string, totp?: string, remember?: boolean) => Promise<{ requiresTotp?: boolean }>;
   setTheme: (theme: string) => Promise<string>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -123,9 +123,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { applyStoredTheme(); }, []);
   useEffect(() => { syncThemeForUser(user?.theme); }, [user?.theme]);
 
-  const login = useCallback(async (username: string, password: string, totp?: string) => {
-    const data = await api.post<{ user: UserPublic; csrfToken: string; securityNotice: string | null }>("/api/auth/login", {
-      username, password, totp,
+  const login = useCallback(async (username: string, password: string, totp?: string, remember?: boolean) => {
+    const data = await api.post<{
+      user: UserPublic; csrfToken: string; securityNotice: string | null;
+      expiresAt: string; remembered?: boolean;
+    }>("/api/auth/login", {
+      username, password, totp, remember: remember === true,
     });
     /*
      * The password was accepted — but the session only exists if the browser stored the session

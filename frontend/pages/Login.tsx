@@ -249,6 +249,8 @@ export function LoginPage({ setup }: { setup: SetupInfo | null }) {
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
   const [requiresTotp, setRequiresTotp] = useState(false);
+  /* Opt-in only: the default session is a working day, a remembered one is a year. */
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Set when an SSO sign-in came back for an account that also has 2FA enabled.
@@ -292,7 +294,7 @@ export function LoginPage({ setup }: { setup: SetupInfo | null }) {
         window.location.reload();
         return;
       }
-      await login(username.trim(), password, requiresTotp ? totp : undefined);
+      await login(username.trim(), password, requiresTotp ? totp : undefined, remember);
       window.history.replaceState({}, "", "/dashboard");
       window.location.reload();
     } catch (err) {
@@ -381,6 +383,27 @@ export function LoginPage({ setup }: { setup: SetupInfo | null }) {
 
           {error ? <AuthError>{error}</AuthError> : null}
 
+          {/*
+            * Between the fields and the button, where the choice belongs: it changes what pressing
+            * "Sign in" does. A year is a real trade — a stolen cookie stays usable — so it is opt-in
+            * per sign-in and never a setting that quietly applies to everyone.
+            */}
+          <label className="auth-remember">
+            <span className={`auth-remember-box ${remember ? "on" : ""}`} aria-hidden>
+              {remember ? <Check size={12} /> : null}
+            </span>
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(event) => setRemember(event.target.checked)}
+              className="auth-remember-input"
+            />
+            <span className="auth-remember-text">
+              Remember me for 1 year
+              <small>Keeps this browser signed in on this device. Leave off to be signed out after 12 hours.</small>
+            </span>
+          </label>
+
           <Button
             type="submit"
             variant="primary"
@@ -407,15 +430,10 @@ export function LoginPage({ setup }: { setup: SetupInfo | null }) {
         {showBootstrapHint ? (
           <div className="auth-note">
             <strong>First run.</strong> The bootstrap administrator is <span className="mono">admin</span> with the
-            initial password <span className="mono">admin123</span>. RSLMC requires you to change it immediately —
-            sensitive operations stay locked until you do.
+            initial password <span className="mono">admin123</span>. Change it in My Profile before this panel is
+            reachable from anywhere but localhost.
           </div>
-        ) : (
-          <div className="auth-note auth-note-quiet">
-            <Lock size={13} />
-            <span>Sessions expire after 12 hours of inactivity. Failed sign-ins are rate limited per account and address.</span>
-          </div>
-        )}
+        ) : null}
       </div>
     </AuthLayout>
   );
