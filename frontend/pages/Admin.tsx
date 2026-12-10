@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { roleHasAdminAccess } from "../../src/shared/permissions";
 import { useSession, useToast } from "../lib/app";
 import { TunnelDialog } from "../components/tunnel-dialog";
+import { EnforcementMatrix, PlatformDiagnostics } from "../components/platform-diagnostics";
 import { Link, useRouter } from "../lib/router";
 import { formatBytes, formatDateTime, formatDuration, relativeTime } from "../lib/format";
 /* ------------------------------- Sub-navigation -------------------------- */
@@ -92,8 +93,6 @@ export function AdminDashboardPage() {
               { key: "Users needing password change", value: data.security.mustChangePasswordUsers },
               { key: "Users with 2FA", value: data.security.totpEnabled },
               { key: "Failed operations (24h)", value: data.counts.failedOps },
-              { key: "Memory enforcement", value: <Pill tone={data.enforcement.memory.level === "enforced" ? "green" : "amber"}>{data.enforcement.memory.level}</Pill> },
-              { key: "CPU enforcement", value: <Pill tone={data.enforcement.cpu.level === "enforced" ? "green" : "amber"}>{data.enforcement.cpu.level}</Pill> },
             ]}
           />
         </Card>
@@ -315,9 +314,7 @@ export function NodesPage() {
                         {node.stats.latencyMs !== undefined ? ` · answered in ${node.stats.latencyMs} ms` : ""}
                       </div>
                       <div className="row" style={{ marginTop: 6, gap: 6 }}>
-                        <Pill tone={node.stats.agents?.cgroups ? "green" : "amber"}>
-                          {node.stats.agents?.cgroups ? "cgroups enforced" : "limits advisory"}
-                        </Pill>
+
                         {node.stats.servers ? <Pill tone="neutral">{node.stats.servers.running}/{node.stats.servers.total} servers running</Pill> : null}
                       </div>
                     </div>
@@ -1432,7 +1429,7 @@ export function JavaPage() {
         <>
           <div className="stat-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
             <StatCard label="Installed runtimes" icon={<Cpu size={11} />} accent="var(--green)" value={data.data.length} meta={<span>{formatBytes(data.data.reduce((sum: number, runtime: any) => sum + runtime.sizeBytes, 0))} on disk</span>} />
-            <StatCard label="Kernel limits" icon={<ShieldCheck size={11} />} accent="var(--blue)" value={data.cgroups.privileged ? "enforced" : "advisory"} meta={<span>{data.cgroups.reason.slice(0, 60)}…</span>} />
+            <StatCard label="Disk used" icon={<HardDrive size={11} />} accent="var(--blue)" value={formatBytes(data.data.reduce((sum: number, runtime: any) => sum + runtime.sizeBytes, 0))} meta={<span>across {data.data.length} runtime{data.data.length === 1 ? "" : "s"}</span>} />
             <StatCard label="Upstream majors" icon={<Download size={11} />} accent="var(--amber)" value={data.availableUpstream.length} meta={<span>published by Adoptium</span>} />
           </div>
 
@@ -1561,7 +1558,6 @@ export function SystemPage() {
   const toast = useToast();
   const { can } = useSession();
   const [data, setData] = useState<any>(null);
-  const [busy, setBusy] = useState(false);
 
   const load = () => api.get<any>("/api/system").then(setData).catch(() => setData(null));
   useEffect(() => { void load(); }, []);
@@ -1639,38 +1635,13 @@ export function SystemPage() {
           />
         </Card>
 
-        <Card title="Resource enforcement" icon={<ShieldCheck size={12} />} bodyClass="tight">
-          <InfoList
-            rows={[
-              { key: "Memory", value: <Pill tone={data.enforcement.memory.level === "enforced" ? "green" : "amber"}>{data.enforcement.memory.level} — {data.enforcement.memory.mechanism}</Pill> },
-              { key: "CPU", value: <Pill tone={data.enforcement.cpu.level === "enforced" ? "green" : "amber"}>{data.enforcement.cpu.level} — {data.enforcement.cpu.mechanism}</Pill> },
-              { key: "Disk", value: <Pill tone={data.enforcement.disk.level === "enforced" ? "green" : "amber"}>{data.enforcement.disk.level} — {data.enforcement.disk.mechanism}</Pill> },
-              { key: "cgroup v2", value: data.cgroups.version === 2 ? "detected" : "not detected" },
-              { key: "Helper installed", value: data.cgroups.helperInstalled ? "yes" : "no" },
-            ]}
-          />
-          <div style={{ padding: "10px 14px", borderTop: "1px solid var(--border)" }}>
-            <div className="text-xs faint" style={{ lineHeight: 1.6 }}>{data.enforcement.memory.note}</div>
-            {data.cgroups.version === 2 && !data.cgroups.privileged ? (
-              <Button
-                size="sm" style={{ marginTop: 8 }} loading={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const result = await api.post<{ ok: boolean; message: string }>("/api/system/cgroups/install");
-                    if (result.ok) toast.success("Helper installed", result.message);
-                    else toast.error("Could not install helper", result.message);
-                    await load();
-                  } catch (err) { toast.fromError(err, "Could not install the cgroup helper"); }
-                  finally { setBusy(false); }
-                }}
-                disabled={!can("system.manage")}
-              >
-                Install privileged cgroup helper
-              </Button>
-            ) : null}
-          </div>
-        </Card>
+        <EnforcementMatrix
+          enforcement={data.enforcement}
+          cgroups={data.cgroups}
+          onInstalled={load}
+        />
+
+        <PlatformDiagnostics />
 
         <Card title="Maintenance" icon={<Activity size={12} />}>
           <div className="stack" style={{ gap: 8 }}>

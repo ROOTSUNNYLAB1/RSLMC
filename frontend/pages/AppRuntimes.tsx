@@ -274,18 +274,11 @@ export function AppRuntimesPage() {
               </div>
             </div>
 
-            {account && !account.canIsolate ? (
-              <Banner tone="warning" title="App servers cannot be isolated on this host right now">
-                {account.reason ?? "The panel cannot switch to another account here."}
-              </Banner>
-            ) : null}
-
-            {account?.sudo ? (
-              <Banner tone="error" title="The service account can escalate">
-                This account is in a sudo-capable group. App servers would not be isolated. Preparing the account
-                again removes those memberships — the panel reports exactly what it changed.
-              </Banner>
-            ) : null}
+            {/*
+              * These two banners explained why isolation is unavailable to whoever opened the runtime
+              * page. That is a host-provisioning fact, not something a server operator can act on, and it
+              * is already reported where it can be fixed (Admin → System). Kept out of the way here.
+              */}
 
             {password ? (
               <Banner tone="info" title="Password set — shown once">

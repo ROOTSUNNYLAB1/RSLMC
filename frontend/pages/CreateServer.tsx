@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Boxes, Check, Cpu, Download, Globe2, HardDrive, MemoryStick, Package, Rocket, Server, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, Boxes, Check, Cpu, Download, Globe2, HardDrive, Package, Rocket, Server, ShieldAlert } from "lucide-react";
 import type { ServerSoftwareId, SoftwareDefinition } from "../../src/shared/types";
 import { heapMbFor, overheadMbFor, initialHeapMbFor, allocationAdvice } from "../../src/shared/memory";
 import { Banner, Button, Card, Field, Input, PageHeader, Pill, Select, Toggle } from "../components/ui";
@@ -537,10 +537,6 @@ export function CreateServerPage() {
               <div className="row" style={{ gap: 8, alignItems: "flex-start", marginTop: 8 }}>
                 <HardDrive size={13} className="faint" style={{ marginTop: 2 }} />
                 <span className="text-xs faint">Files are stored under <span className="mono">runtime/servers/&lt;uuid&gt;</span>.</span>
-              </div>
-              <div className="row" style={{ gap: 8, alignItems: "flex-start", marginTop: 8 }}>
-                <MemoryStick size={13} className="faint" style={{ marginTop: 2 }} />
-                <span className="text-xs faint">Memory/CPU limits are kernel-enforced only where the host supports cgroups v2 with privileged access.</span>
               </div>
             </Card>
             {installInfo ? (

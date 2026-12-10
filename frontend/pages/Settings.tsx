@@ -517,7 +517,6 @@ export function StartupPage({ server }: { server: ServerSummary }) {
               <div className="info-row"><span className="k">CPU allocation</span><span className="v">{cpuAllocationLabel(server.cpuPercent)}</span></div>
               <div className="info-row"><span className="k">JVM flags</span><span className="v">{JVM_PRESET_LABELS[detail.jvm?.preset ?? "custom"] ?? "Custom"}</span></div>
               <div className="info-row"><span className="k">Process status</span><span className="v">{detail.runtime.status}{detail.runtime.pid ? ` · PID ${detail.runtime.pid}` : ""}</span></div>
-              <div className="info-row"><span className="k">Kernel limits</span><span className="v">{detail.runtime.cgroupAttached ? <Pill tone="green">cgroup attached</Pill> : <Pill tone="amber">not attached</Pill>}</span></div>
             </div>
             <div className="divider" style={{ margin: "12px 0" }} />
             <div className="text-xs faint" style={{ marginBottom: 6 }}>
@@ -696,9 +695,9 @@ export function DatabasesPage({ server }: { server: ServerSummary }) {
   return (
     <>
       <PageHeader title="Databases" icon={<Server size={19} />} subtitle={<>Database provisioning for <strong style={{ color: "var(--text)" }}>{server.name}</strong></>} />
-      <Banner tone="warning" title="Not implemented in this build — reported honestly">
-        RSLMC does not provision MySQL/MariaDB databases for plugins. Doing it properly requires managing a database server, per-database credentials and network grants, none of which exist in this build.
-        The page is intentionally present instead of being hidden or faked.
+      <Banner tone="info" title="Database provisioning is not part of this build">
+        RSLMC does not create MySQL/MariaDB databases for plugins. Most plugins store data in SQLite or
+        YAML inside the server folder, which is backed up with the rest of the server.
       </Banner>
       <Card title="What plugins can use today" icon={<Server size={12} />}>
         <div className="stack" style={{ gap: 10, fontSize: 12.5, color: "var(--text-dim)", lineHeight: 1.65 }}>
@@ -774,7 +773,7 @@ function RuntimeSwitch({ server, running, onChanged }: { server: ServerSummary; 
         </Button>
         <span className="spacer" />
         <span className="text-xs faint">
-          {running ? "Stop the server to change this." : docker?.available === false ? "Docker is not available on this machine." : "Applies to the next start."}
+          {running ? "Stop the server to change this." : "Applies to the next start."}
         </span>
       </div>
       <div className="info-list">
@@ -787,13 +786,12 @@ function RuntimeSwitch({ server, running, onChanged }: { server: ServerSummary; 
               <span className="k">Enforced limits</span>
               <span className="v">
                 {server.memoryMb} MB memory · {(Math.max(10, server.cpuPercent) / 100).toFixed(2)} CPU cores
-                {docker?.diskQuota ? " · disk quota" : " · disk measured, not capped"}
+
               </span>
             </div>
           </>
         ) : null}
       </div>
-      {docker?.reason ? <Banner tone="warning" title="Docker">{docker.reason}</Banner> : null}
     </div>
   );
 }

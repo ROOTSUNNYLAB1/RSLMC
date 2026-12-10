@@ -678,16 +678,6 @@ export function AboutPage() {
                 </span>
               ),
             },
-            {
-              key: "Enforcement",
-              value: (
-                <span className="row gap-8" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                  <Pill tone={data.enforcement?.memory?.level === "enforced" ? "green" : "amber"}>memory {data.enforcement?.memory?.level ?? "unknown"}</Pill>
-                  <Pill tone={data.enforcement?.cpu?.level === "enforced" ? "green" : "amber"}>cpu {data.enforcement?.cpu?.level ?? "unknown"}</Pill>
-                  <Pill tone={data.enforcement?.disk?.level === "enforced" ? "green" : "amber"}>disk {data.enforcement?.disk?.level ?? "unknown"}</Pill>
-                </span>
-              ),
-            },
           ] : [
             { key: "Paths", value: "Hidden — absolute host paths are shown to administrators only." },
             { key: "Disk", value: `${formatBytes(data.disk.usedBytes)} used · ${formatBytes(data.disk.freeBytes)} free of ${formatBytes(data.disk.totalBytes)}` },

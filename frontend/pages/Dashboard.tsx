@@ -197,12 +197,6 @@ export function DashboardPage() {
                   </span>
                 ),
               },
-              {
-                key: "Resource enforcement",
-                value: <Pill tone={overview?.enforcement.memory.level === "enforced" ? "green" : "amber"}>
-                  {overview?.enforcement.memory.level === "enforced" ? "cgroup v2" : "advisory"}
-                </Pill>,
-              },
               { key: "Nodes online", value: `${overview?.counts.onlineNodes ?? "—"} / ${overview?.counts.nodes ?? "—"}` },
               { key: "Java runtimes", value: overview?.counts.javaRuntimes ?? "—" },
               { key: "Users", value: overview?.counts.users ?? "—" },

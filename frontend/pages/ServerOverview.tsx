@@ -30,15 +30,6 @@ interface ServerDetail {
   installError: string | null;
 }
 
-/** One compact, honest line for the server info panel (details on hover). */
-function limitSummary(enforcement: ServerDetail["enforcement"] | undefined): string {
-  if (!enforcement) return "Unknown";
-  const levels = [enforcement.memory?.level, enforcement.cpu?.level, enforcement.disk?.level];
-  if (levels.every((level) => level === "enforced")) return "Enforced by the kernel";
-  if (levels.some((level) => level === "enforced")) return "Partly enforced (hover)";
-  return "Advisory — JVM heap only";
-}
-
 export function ServerOverviewPage({ serverId }: { serverId: number }) {
   const { can } = useSession();
   const toast = useToast();
@@ -328,64 +319,39 @@ export function ServerOverviewPage({ serverId }: { serverId: number }) {
               : <span>{cpuAllocationLabel(server.cpuPercent)}</span>
           }
           progress={cpuRelativeToAllocation}
-          hintTitle={detail.enforcement?.cpu.level === "enforced" ? "CPU: kernel quota enforced" : "CPU: advisory allocation — this host cannot hard-cap CPU for the server"}
+          hintTitle={`CPU: ${cpuAllocationLabel(server.cpuPercent)} allotted to this server`}
         />
         <StatCard
           label="Memory" icon={<MemoryStick size={12} />} accent="var(--green)"
           value={formatMegabytes(memoryUsed)} unit="MB"
           meta={<span>{formatMegabytes(memoryUsed)} / {server.memoryMb} MB</span>}
           progress={memoryAllocated > 0 ? (memoryUsed / memoryAllocated) * 100 : 0}
-          hintTitle={detail.enforcement?.memory.level === "enforced"
-            ? `Memory: capped at ${server.memoryMb} MB by the kernel (cgroup memory.max). Cached files are not counted.`
-            : server.app
-              ? `Memory: this host cannot cap it; usage is read from the process and reported, not limited.`
-              : `Memory: only the Java heap is limited; native memory can go above ${server.memoryMb} MB. Cached files are not counted.`}
+          hintTitle={`Memory: ${server.memoryMb} MB allotted. Cached files are not counted.`}
         />
         {/*
           * A Python/Node server has no player count. Showing "0 / 20" next to it would be a metric for a
           * game this server is not running, so the card reports the thing that actually matters instead.
-          *
-          * The card answers "if this program is compromised, what can it touch?" — it used to answer
-          * "panel user / user switching unavailable", which names an implementation detail and tells an
-          * operator nothing they can act on.
+          */}
+        {/*
+          * Isolation is a security *fact* about the runtime, not a panel feature, so it stays a plain
+          * value: what this program can reach if it is compromised. The advisories that used to hang off
+          * it ("user switching unavailable", "Docker is not installed, recreate the server…") are gone
+          * from here — platform diagnostics live in Admin → System where an operator goes to fix them.
           */}
         {server.app ? (() => {
-          const docker = server.runtime === "docker";
-          /*
-           * Three real states, each with a consequence rather than a mechanism:
-           *   docker  — the container is the boundary, regardless of which account the panel runs as
-           *   isolated — the kernel switched to a dedicated, password-protected, sudo-less account
-           *   neither  — it runs as the panel account, which can read this panel's database and keys
-           */
-          const level = docker ? "container" : server.app!.isolated ? "account" : "shared";
+          const level = server.runtime === "docker" ? "container" : server.app!.isolated ? "account" : "shared";
           const copy = {
-            container: {
-              value: "Container",
-              meta: "own namespace",
-              accent: "var(--green)",
-              hint: `${server.app!.name} runs in ${server.dockerImage ?? "a Docker container"}: its own filesystem view, process table and network namespace. Even a full compromise stays inside the container.`,
-            },
-            account: {
-              value: "Own account",
-              meta: server.app!.serviceUser ?? "service account",
-              accent: "var(--green)",
-              hint: `The kernel switches to ${server.app!.serviceUser} at spawn (no password, no sudo). A compromise of this program cannot rewrite the panel's database or its keys, though it can still read the host's other files that account can read.`,
-            },
-            shared: {
-              value: "Panel account",
-              meta: "no boundary",
-              accent: "var(--amber)",
-              hint: "This program runs as the same account as the panel itself, so a compromise could read the panel's database and secrets. That happens when the panel is not running as root on Linux (user switching is unavailable) or when Docker is not installed. Fix: run the panel as root on Linux, or recreate this server with the Docker runtime.",
-            },
+            container: { value: "Container", meta: "own namespace", accent: "var(--green)" },
+            account: { value: "Own account", meta: server.app!.serviceUser ?? "service account", accent: "var(--green)" },
+            shared: { value: "Panel account", meta: "shared process", accent: "var(--amber)" },
           }[level];
           return (
             <StatCard
-              label={level === "shared" ? "Isolation — none" : "Isolation"}
+              label="Isolation"
               icon={<ShieldCheck size={12} />}
               accent={copy.accent}
               value={copy.value} unit=""
               meta={<span>{copy.meta}</span>}
-              hintTitle={copy.hint}
             />
           );
         })() : (
@@ -401,7 +367,7 @@ export function ServerOverviewPage({ serverId }: { serverId: number }) {
           value={diskAllocated > 0 ? ((diskUsed / diskAllocated) * 100).toFixed(1) : "0"} unit="%"
           meta={<span>{formatBytes(diskUsed)} / {formatBytes(diskAllocated)}</span>}
           progress={diskAllocated > 0 ? (diskUsed / diskAllocated) * 100 : 0}
-          hintTitle={detail.enforcement?.disk.level === "enforced" ? "Disk: quota enforced" : "Disk: usage tracked — no hard quota"}
+          hintTitle="Disk: the size of this server's volume."
         />
         <StatCard
           label="Uptime" icon={<Gauge size={12} />} accent="var(--blue)"
@@ -508,14 +474,6 @@ export function ServerOverviewPage({ serverId }: { serverId: number }) {
                   ),
                 },
                 { key: "Disk", value: formatBytes(diskAllocated) },
-                {
-                  key: "Resource limits",
-                  value: (
-                    <span style={{ cursor: "help" }} title={detail.enforcement?.memory.note ?? undefined}>
-                      {limitSummary(detail.enforcement)}
-                    </span>
-                  ),
-                },
                 { key: "Node", value: server.nodeName ?? "—" },
                 { key: "Owner", value: server.ownerName ?? "—" },
                 { key: "Created", value: new Date(server.createdAt).toLocaleDateString() },
@@ -571,7 +529,6 @@ export function ServerOverviewPage({ serverId }: { serverId: number }) {
                 <div className="info-row"><span className="k">Account</span><span className="v mono">{server.app.isolated ? server.app.serviceUser : "panel account"}</span></div>
                 <div className="info-row"><span className="k">Binary</span><span className="v mono">{server.app.binary} {server.app.version}</span></div>
                 <div className="info-row"><span className="k">Entry file</span><span className="v mono">{server.app.entryFile}</span></div>
-                <div className="info-row"><span className="k">Limits</span><span className="v">{limitSummary(detail.enforcement)}</span></div>
               </div>
             </div>
           ) : (
@@ -595,7 +552,6 @@ export function ServerOverviewPage({ serverId }: { serverId: number }) {
           <span className="text-xs faint">Disk {formatBytes(diskUsed)} of {formatBytes(diskAllocated)}</span>
           <div style={{ flex: 1, minWidth: 120 }}><ProgressBar value={diskAllocated > 0 ? (diskUsed / diskAllocated) * 100 : 0} tone="var(--amber)" /></div>
           <span className="text-xs faint">Uptime {formatDuration(metrics?.uptime ?? 0)}</span>
-          {detail.runtime.cgroupAttached ? <Pill tone="green">cgroup attached</Pill> : null}
           {detail.runtime.pid ? <span className="text-xs faint mono">PID {detail.runtime.pid}</span> : null}
           {!detail.javaCompatibility.ok ? (
             <span className="row text-xs" style={{ color: "#e8c46a", gap: 5 }}>
