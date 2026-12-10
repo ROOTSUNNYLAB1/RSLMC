@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { daysAheadOfToday, daysBetween, parseCalVerParts } from "../src/shared/calver-guard";
+import { daysAheadOfToday, parseCalVerParts } from "../src/shared/calver-guard";
 import { APP_VERSION } from "../src/shared/config";
 
 /*
@@ -33,10 +33,23 @@ describe("the shipped version is a real date", () => {
     expect(ahead!).toBeLessThanOrEqual(1);
   });
 
-  test("it is not years in the past either — that would mean the file was never bumped", () => {
-    const parts = parseCalVerParts(pkg.version)!;
-    const age = daysBetween(parts, { year: 2026, month: 11, day: 4, build: 1 });
-    expect(age).toBeLessThan(400);
+  test("it is not stale either — a release is always cut with today's date", () => {
+    /*
+     * The future check above was the only direction guarded, so a version could quietly rot: the tree
+     * sat on 2026.12.02 for eight days while every release still passed, and the panel advertised a
+     * build that was a week old. A CalVer that is not today's date is a wrong CalVer, full stop —
+     * releases are cut on the day they ship.
+     */
+    const behind = daysAheadOfToday(pkg.version);
+    expect(behind).not.toBeNull();
+    expect(behind!).toBeGreaterThanOrEqual(-1);
+  });
+
+  test("the suite would have caught the eight-day-old version", () => {
+    // Proof the guard has teeth: a version from last week is rejected, one from today is not.
+    expect(daysAheadOfToday("2026.12.02.33", new Date("2026-12-10T09:00:00Z"))).toBe(-8);
+    expect(daysAheadOfToday("2026.12.10.1", new Date("2026-12-10T09:00:00Z"))).toBe(0);
+    expect(daysAheadOfToday("2026.12.11.1", new Date("2026-12-10T09:00:00Z"))).toBe(1);
   });
 });
 
