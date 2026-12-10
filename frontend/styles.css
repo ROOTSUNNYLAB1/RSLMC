@@ -3480,10 +3480,6 @@ html[data-theme] body { transition: background-color 220ms var(--ease); }
 .auth-remember:hover .auth-remember-box { border-color: var(--border-3); }
 .auth-remember-input:focus-visible + .auth-remember-box { box-shadow: var(--ring); }
 .auth-remember-text { font-size: 12.5px; color: var(--text-dim); line-height: 1.4; }
-.auth-remember-text small {
-  display: block;
-  margin-top: 2px;
-  font-size: 11.5px;
-  color: var(--text-ghost);
-  line-height: 1.45;
-}
+/* The box and its single-line label must sit on the same centre line now that the caption is gone. */
+.auth-remember { align-items: center; }
+.auth-remember-box { margin-top: 0; }

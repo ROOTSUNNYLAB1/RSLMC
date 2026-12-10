@@ -142,7 +142,8 @@ function PasswordField({
   };
   return (
     <Field label={label} hint={capsLock ? <span className="auth-caps">Caps Lock is on</span> : hint} error={error}>
-      <span className="input-affix">
+      <span className="input-icon input-affix">
+        <Lock size={14} className="lead" aria-hidden />
         <Input
           type={visible ? "text" : "password"}
           value={value}
@@ -398,10 +399,7 @@ export function LoginPage({ setup }: { setup: SetupInfo | null }) {
               onChange={(event) => setRemember(event.target.checked)}
               className="auth-remember-input"
             />
-            <span className="auth-remember-text">
-              Remember me for 1 year
-              <small>Keeps this browser signed in on this device. Leave off to be signed out after 12 hours.</small>
-            </span>
+            <span className="auth-remember-text">Remember me</span>
           </label>
 
           <Button
